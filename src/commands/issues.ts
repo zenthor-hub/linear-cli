@@ -10,6 +10,7 @@ import {
   ISSUE_COMMENTS_QUERY,
   ISSUE_CREATE,
   ISSUE_INCOMING_RELATIONS_QUERY,
+  ISSUE_LABEL_PAGE_QUERY,
   ISSUE_OUTGOING_RELATIONS_QUERY,
   ISSUE_RELATION_CREATE,
   ISSUE_RELATION_DELETE,
@@ -278,6 +279,15 @@ export async function resolveCycleForTeam(
 }
 
 export async function getIssue(ref: string, opts: IssueCommandOptions = {}): Promise<IssueSummary> {
+  return lookupIssue(ref, opts, false);
+}
+
+async function lookupIssue(
+  ref: string,
+  opts: IssueCommandOptions,
+  checkLabels: boolean,
+): Promise<IssueSummary> {
+  const variables = checkLabels ? { checkLabels } : {};
   const identifier = ISSUE_IDENTIFIER.exec(ref);
   if (identifier) {
     const [, teamKey, issueNumber] = identifier;
@@ -287,6 +297,7 @@ export async function getIssue(ref: string, opts: IssueCommandOptions = {}): Pro
     const data = await executeGraphql<IssuesResult>(
       ISSUE_BY_IDENTIFIER_QUERY,
       {
+        ...variables,
         teamKey: teamKey.toUpperCase(),
         number: Number(issueNumber),
         includeArchived: opts.includeArchived ?? false,
@@ -302,7 +313,7 @@ export async function getIssue(ref: string, opts: IssueCommandOptions = {}): Pro
 
   const data = await executeGraphql<IssueByIdResult>(
     ISSUE_BY_ID_QUERY,
-    { id: ref },
+    { id: ref, ...variables },
     await credentialOptions(opts.debug),
   );
   if (!data.issue) throw new ConfigError(`No issue found for: ${ref}`);
@@ -447,6 +458,64 @@ function applyRefChange(
   if (!change) return;
   plannedChanges[field] = { from: fromLabel, to: toLabel };
   input[inputField] = toId;
+}
+
+// Use the full ID list to detect truncated connections and membership changes between pages.
+async function completeIssueLabels(issue: IssueSummary, options: IssueCommandOptions) {
+  const invalid = new ConfigError(
+    "Cannot verify all current issue labels. Retry before replacing labels.",
+  );
+  const ids = issue.labelIds;
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length) throw invalid;
+  const remaining = new Set(ids);
+  const cursors = new Set<string>();
+  const nodes: IssueSummary["labels"]["nodes"] = [];
+  let page = issue.labels;
+  for (;;) {
+    if (!Array.isArray(page?.nodes) || typeof page.pageInfo?.hasNextPage !== "boolean")
+      throw invalid;
+    for (const label of page.nodes) {
+      if (
+        typeof label?.id !== "string" ||
+        !label.id.trim() ||
+        typeof label.name !== "string" ||
+        !label.name.trim() ||
+        !remaining.delete(label.id)
+      )
+        throw invalid;
+      nodes.push(label);
+    }
+    const { hasNextPage, endCursor } = page.pageInfo;
+    if (!hasNextPage) {
+      if (remaining.size) throw invalid;
+      return { nodes, pageInfo: page.pageInfo };
+    }
+    if (
+      !remaining.size ||
+      !page.nodes.length ||
+      typeof endCursor !== "string" ||
+      !endCursor.trim() ||
+      cursors.has(endCursor)
+    )
+      throw invalid;
+    cursors.add(endCursor);
+    const { issue: next } = await executeGraphql<{
+      issue: Pick<IssueSummary, "id" | "labelIds" | "labels"> | null;
+    }>(
+      ISSUE_LABEL_PAGE_QUERY,
+      { id: issue.id, after: endCursor },
+      await credentialOptions(options.debug),
+    );
+    if (
+      next?.id !== issue.id ||
+      !Array.isArray(next.labelIds) ||
+      next.labelIds.length !== ids.length
+    )
+      throw invalid;
+    const current = new Set(next.labelIds);
+    if (!ids.every((id) => current.has(id))) throw invalid;
+    page = next.labels;
+  }
 }
 
 function applyLabelChanges(
@@ -665,8 +734,9 @@ export async function updateIssue(
   ref: string,
   options: IssueUpdateOptions,
 ): Promise<IssueMutationData> {
-  const issue = await getIssue(ref, options);
+  const issue = await lookupIssue(ref, options, Boolean(options.label?.length));
   const resolved = await resolveUpdateFields(issue, options);
+  if (resolved.labels) issue.labels = await completeIssueLabels(issue, options);
   const { input, plannedChanges } = buildIssueUpdatePlan(issue, options, resolved);
   await estimateSettings(resolved.nextTeam.id, [input], options);
 

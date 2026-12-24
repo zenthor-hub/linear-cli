@@ -50,7 +50,12 @@ describe("offline issue workflow execution", () => {
   test("updateIssue dry-run resolves state, assignee, priority, and labels", async () => {
     await withMockGraphql(
       [
-        { issues: { nodes: [issueNode()], pageInfo: { hasNextPage: false, endCursor: null } } },
+        issueLookupResponse(
+          issueNode({
+            labelIds: [],
+            labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+          }),
+        ),
         teamsResponse(),
         statesResponse(),
         usersResponse(),
