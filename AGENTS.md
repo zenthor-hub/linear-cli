@@ -10,4 +10,4 @@ Never pass `--apply` unless the user explicitly asks to mutate Linear. Always us
 
 ## Schema pin
 
-`bun run schema:check` validates hand-written documents against `LINEAR_SCHEMA_REF` in `scripts/validate-graphql-documents.ts`, a full commit SHA of `linear/linear`. To bump it, replace that constant with the target SHA, delete `.cache/linear-schema.graphql`, and rerun `bun run schema:check`. Resolve current `master` with `gh api repos/linear/linear/commits/master --jq .sha`. README has the same steps.
+`bun run verify` requires the revision-specific, SHA-256-verified Linear SDK schema. Compare a full linear/linear commit with `bun run schema:compare <sha>` first. To bump, update the ref and digest together in `src/graphql/schema-pin.ts` and run `bun run verify`. See README for download and override instructions.
