@@ -516,11 +516,23 @@ export interface BatchExistingIssuesResult {
   issues: { nodes: { id: string; identifier: string }[] };
 }
 
+export const TEAM_ESTIMATES = /* GraphQL */ `
+  query TeamEstimates($id: String!) {
+    team(id: $id) {
+      id
+      issueEstimationType
+      issueEstimationAllowZero
+      issueEstimationExtended
+    }
+  }
+`;
+
 export const ISSUE_BATCH_CREATE = /* GraphQL */ `
   mutation IssueBatchCreate($input: IssueBatchCreateInput!) {
     issueBatchCreate(input: $input) {
       success
       issues {
+        estimate
         id
         identifier
         title
@@ -533,7 +545,7 @@ export const ISSUE_BATCH_CREATE = /* GraphQL */ `
 export interface IssueBatchCreateResult {
   issueBatchCreate: {
     success: boolean;
-    issues: Pick<IssueSummary, "id" | "identifier" | "title" | "url">[];
+    issues: Pick<IssueSummary, "id" | "identifier" | "title" | "url" | "estimate">[];
   };
 }
 
@@ -544,6 +556,8 @@ const BATCH_UPDATE_FIELDS = /* GraphQL */ `
   archivedAt
   trashed
   team { id key }
+  assignee { id }
+  cycle { id }
   priority
   dueDate
   estimate

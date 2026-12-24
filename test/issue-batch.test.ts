@@ -14,6 +14,7 @@ import {
   issueLookupResponse,
   projectsResponse,
   rawGraphqlBody,
+  teamEstimates,
   teamsResponse,
   withMockGraphql,
 } from "./fixtures.ts";
@@ -48,6 +49,49 @@ async function preview(input: unknown = spec, responses: unknown[] = []) {
 }
 
 describe("offline issue batch creation", () => {
+  test("checks all estimates once and reports adjusted rows by reviewed ID", async () => {
+    const data = await preview(
+      {
+        team: "STU",
+        issues: [
+          { ...issue, estimate: 4 },
+          { key: "second", title: "Other", estimate: 3 },
+        ],
+      },
+      [teamEstimates()],
+    );
+    const issues = data.mapping
+      .map(({ id }, index) => ({ id, identifier: `STU-${index + 1}`, estimate: index ? 3 : 5 }))
+      .reverse();
+    await withMockGraphql(
+      [
+        identity,
+        empty,
+        teamsResponse(),
+        teamEstimates(),
+        { issueBatchCreate: { success: true, issues } },
+      ],
+      async (requests) => {
+        await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toMatchObject({
+          type: "EstimateAdjustmentError",
+          details: {
+            applied: true,
+            adjustments: [{ identifier: "STU-1", requested: 4, returned: 5 }],
+            issues: [
+              { key: "export", identifier: "STU-1" },
+              { key: "second", identifier: "STU-2" },
+            ],
+          },
+        });
+        expect(requests).toHaveLength(5);
+      },
+    );
+    await writeFile(file, JSON.stringify({ team: "STU", issues: [{ ...issue, estimate: 65 }] }));
+    await withMockGraphql([], async () => {
+      await expect(batchCreateIssues({ file })).rejects.toThrow(/64/);
+    });
+  });
+
   test("orders parents first and maps out-of-order results to the exact reviewed IDs", async () => {
     const data = await preview(
       {
@@ -64,7 +108,7 @@ describe("offline issue batch creation", () => {
           { ...issue, priority: 0, description: "Review the plan" },
         ],
       },
-      [projectsResponse()],
+      [projectsResponse(), teamEstimates()],
     );
     const [parent, child] = data.mapping;
     expect(data).toMatchObject({
@@ -96,8 +140,8 @@ describe("offline issue batch creation", () => {
     });
     expect(formatIssueBatch(data)).toContain("studio/STU");
     const result = [
-      { id: child?.id, identifier: "STU-2", title: "Test export", url: "url2" },
-      { id: parent?.id, identifier: "STU-1", title: issue.title, url: "url1" },
+      { id: child?.id, estimate: 0, identifier: "STU-2", title: "Test export", url: "url2" },
+      { id: parent?.id, estimate: null, identifier: "STU-1", title: issue.title, url: "url1" },
     ];
     await withMockGraphql(
       [
@@ -105,6 +149,7 @@ describe("offline issue batch creation", () => {
         empty,
         teamsResponse(),
         projectsResponse(),
+        teamEstimates(),
         { issueBatchCreate: { success: true, issues: result } },
       ],
       async (requests) => {

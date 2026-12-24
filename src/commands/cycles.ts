@@ -1,4 +1,5 @@
 import { ConfigError } from "../errors.ts";
+import type { ExecuteOptions } from "../graphql/client.ts";
 import { CYCLES_QUERY, type Cycle, type CyclesResult } from "../graphql/documents.ts";
 import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
 import { parsePositiveLimit } from "./issues.ts";
@@ -43,12 +44,12 @@ export async function listCycles(options: CycleCommandOptions = {}): Promise<Cyc
 export async function resolveCycle(
   cycleRef: string,
   team: { id: string; key: string },
-  opts: { debug?: boolean },
+  opts: { debug?: boolean; credentials?: ExecuteOptions },
 ): Promise<Cycle> {
   const cycles = await fetchAllNodes<Cycle, CyclesResult>(
     CYCLES_QUERY,
     (data) => data.cycles,
-    await credentialOptions(opts.debug),
+    opts.credentials ?? (await credentialOptions(opts.debug)),
     {
       filter: { team: { id: { eq: team.id } } },
       includeArchived: false,

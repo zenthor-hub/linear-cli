@@ -360,7 +360,9 @@ issue
   .argument("<issues...>", "issue identifiers or UUIDs")
   .option("--priority <priority>", "none, urgent, high, normal, low, or 0-4")
   .option("--due-date <date>", "YYYY-MM-DD or none to clear")
-  .option("--estimate <points>", "non-negative integer or none to clear")
+  .option("--estimate <points>", "integer 0–64 or none to clear")
+  .option("--assignee <user>", "me, name, email, ID or none to clear")
+  .option("--cycle <cycle>", "active, next, name, number, ID or none to clear")
   .option("--plan <file>", "complete reviewed JSON dry run to recheck or apply")
   .option("--apply", "apply the reviewed changes")
   .action(async function (this: Command, refs: string[], opts: BatchUpdateOptions) {

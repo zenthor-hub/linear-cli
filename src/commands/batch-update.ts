@@ -3,16 +3,25 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 import { CliError, ConfigError } from "../errors.ts";
-import { executeGraphql } from "../graphql/client.ts";
+import { executeGraphql, type ExecuteOptions } from "../graphql/client.ts";
 import { BATCH_UPDATE_TARGETS, ISSUE_BATCH_UPDATE } from "../graphql/documents.ts";
 import { successEnvelope } from "../output/format.ts";
-import { ISSUE_IDENTIFIER, parseDueDate, parseEstimate } from "./issues.ts";
+import { checkEstimates, estimateSettings, estimateValue } from "./estimates.ts";
+import {
+  ISSUE_IDENTIFIER,
+  parseDueDate,
+  parseEstimate,
+  resolveAssignee,
+  resolveCycleForTeam,
+} from "./issues.ts";
 import { credentialOptions, parsePriority, readTextInput, singleMatch } from "./shared.ts";
 
 export interface BatchUpdateOptions {
   priority?: string;
   dueDate?: string;
   estimate?: string;
+  assignee?: string;
+  cycle?: string;
   plan?: string;
   apply?: boolean;
   debug?: boolean;
@@ -28,7 +37,9 @@ const issueSchema = z.object({
   trashed: z.literal(false).nullable(),
   priority: z.int().min(0).max(4),
   dueDate: z.iso.date().nullable(),
-  estimate: z.number().nullable(),
+  estimate: estimateValue.nullable(),
+  assignee: z.object({ id: key }).nullable(),
+  cycle: z.object({ id: key }).nullable(),
 });
 const snapshotSchema = z.object({
   viewer: z.object({ id: key }),
@@ -46,13 +57,18 @@ function sharedPatch(options: BatchUpdateOptions) {
   const priority = parsePriority(options.priority);
   const dueDate = parseDueDate(options.dueDate);
   const estimate = parseEstimate(options.estimate);
-  if (priority === undefined && dueDate === undefined && estimate === undefined) {
-    throw new ConfigError("Provide --priority, --due-date or --estimate.");
+  if (
+    priority === undefined &&
+    dueDate === undefined &&
+    estimate === undefined &&
+    options.assignee === undefined &&
+    options.cycle === undefined
+  ) {
+    throw new ConfigError("Provide --priority, --due-date, --estimate, --assignee or --cycle.");
   }
   if (dueDate && !z.iso.date().safeParse(dueDate).success)
     throw new ConfigError("Invalid due date.");
-  if (estimate != null && !Number.isSafeInteger(estimate))
-    throw new ConfigError("Invalid estimate.");
+
   return {
     ...(priority !== undefined && { priority }),
     ...(dueDate !== undefined && { dueDate }),
@@ -79,14 +95,59 @@ async function readPlan(path: string): Promise<unknown> {
   }
 }
 
-function values({ priority, dueDate, estimate }: z.infer<typeof issueSchema>) {
-  return { priority, dueDate, estimate };
+function values({ priority, dueDate, estimate, assignee, cycle }: z.infer<typeof issueSchema>) {
+  return {
+    priority,
+    dueDate,
+    estimate,
+    assigneeId: assignee?.id ?? null,
+    cycleId: cycle?.id ?? null,
+  };
+}
+
+async function resolveReferences(
+  options: BatchUpdateOptions,
+  team: { id: string; key: string },
+  viewerId: string,
+  credentials: ExecuteOptions,
+) {
+  const lookup = { credentials, debug: options.debug };
+  const me = options.assignee?.trim().toLowerCase() === "me";
+  const assignee = me ? undefined : await resolveAssignee(options.assignee, lookup);
+  if (
+    assignee &&
+    (!key.safeParse(assignee.id).success ||
+      assignee.active !== true ||
+      assignee.archivedAt !== null)
+  )
+    throw new ConfigError("Expected an active assignee.");
+  const assigneeId = me ? viewerId : (assignee?.id ?? null);
+  const cycle = await resolveCycleForTeam(options.cycle, team, lookup);
+  if (
+    cycle &&
+    (!key.safeParse(cycle.id).success ||
+      cycle.team.id !== team.id ||
+      (options.cycle?.toLowerCase() === "active" && !cycle.isActive) ||
+      (options.cycle?.toLowerCase() === "next" && !cycle.isNext))
+  )
+    throw new ConfigError("Cycle does not match the requested team or period.");
+  const fields = {
+    ...(options.assignee !== undefined && { assigneeId }),
+    ...(cycle !== undefined && { cycleId: cycle?.id ?? null }),
+  };
+  return {
+    fields,
+    references: {
+      ...(options.assignee !== undefined && { assigneeRef: options.assignee }),
+      ...(options.cycle !== undefined && { cycleRef: options.cycle, cycle }),
+    },
+  };
 }
 
 export async function batchUpdateIssues(refs: string[], options: BatchUpdateOptions) {
   if (refs.length < 1 || refs.length > 50) throw new ConfigError("Specify 1–50 issues.");
   if (options.apply && !options.plan) throw new ConfigError("--apply requires a reviewed --plan.");
-  const input = sharedPatch(options);
+  const patch = sharedPatch(options);
   const targets = refs.map(targetFilter);
   const saved = options.plan ? await readPlan(options.plan) : undefined;
   const credentials = { ...(await credentialOptions(options.debug)), refreshOnUnauthorized: false };
@@ -99,6 +160,10 @@ export async function batchUpdateIssues(refs: string[], options: BatchUpdateOpti
     );
   const { viewer, organization, issues } = snapshot.data;
   const team = issues.nodes[0]?.team;
+  if (!team || issues.nodes.some((node) => !isDeepStrictEqual(node.team, team)))
+    throw new ConfigError("Batch updates require one team.");
+  const { fields, references } = await resolveReferences(options, team, viewer.id, credentials);
+  const input = { ...patch, ...fields };
   const seen = new Set<string>();
   const rows = refs.map((ref) => {
     const issue = singleMatch(
@@ -110,8 +175,6 @@ export async function batchUpdateIssues(refs: string[], options: BatchUpdateOpti
     );
     if (seen.has(issue.id)) throw new ConfigError(`Duplicate issue: ${ref}`);
     seen.add(issue.id);
-    if (!isDeepStrictEqual(issue.team, team))
-      throw new ConfigError("Batch updates require one team.");
     const before = values(issue);
     const after = { ...before, ...input };
     return {
@@ -133,6 +196,8 @@ export async function batchUpdateIssues(refs: string[], options: BatchUpdateOpti
     workspace: organization,
     viewerId: viewer.id,
     team,
+    ...references,
+    ...(await estimateSettings(team.id, ids.length ? [input] : [], credentials)),
     rows,
     ids,
     input,
@@ -147,28 +212,28 @@ export async function batchUpdateIssues(refs: string[], options: BatchUpdateOpti
   }
   if (!options.apply || !ids.length) return preview;
 
+  let result: z.infer<typeof issueSchema>[];
   try {
     const { issueBatchUpdate } = resultSchema.parse(
       await executeGraphql(ISSUE_BATCH_UPDATE, { ids, input }, credentials),
     );
-    const result = issueBatchUpdate.issues;
-    if (
-      result.length !== ids.length ||
-      !changes.every((row) =>
-        result.some(
-          (issue) =>
-            issue.id === row.id &&
-            issue.identifier === row.identifier &&
-            isDeepStrictEqual(issue.team, team) &&
-            isDeepStrictEqual(values(issue), row.after),
-        ),
-      )
-    )
-      throw new Error("Unexpected batch results.");
-    return { ...preview, applied: true, result };
+    result = issueBatchUpdate.issues;
+    if (result.length !== ids.length) throw new Error("Unexpected result count.");
+    const byId = new Map(result.map((issue) => [issue.id, issue]));
+    for (const row of changes) {
+      const issue = byId.get(row.id);
+      if (!issue || issue.identifier !== row.identifier || !isDeepStrictEqual(issue.team, team))
+        throw new Error("Unexpected issue identity.");
+      // Confirm the entire batch before classifying a scale adjustment.
+      const actual = values(issue);
+      if (input.estimate !== undefined) actual.estimate = input.estimate;
+      if (!isDeepStrictEqual(actual, row.after)) throw new Error("Unexpected batch values.");
+    }
   } catch (cause) {
     throw new CliError("Batch outcome uncertain. Inspect every target before retrying.", { cause });
   }
+  checkEstimates(result.map((issue) => ({ issue, requested: input.estimate })));
+  return { ...preview, applied: true, result };
 }
 
 export function formatBatchUpdate(data: Awaited<ReturnType<typeof batchUpdateIssues>>) {

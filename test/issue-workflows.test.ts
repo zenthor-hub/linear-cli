@@ -23,6 +23,7 @@ import {
   parentIssue,
   projectsResponse,
   statesResponse,
+  teamEstimates,
   teamNode,
   teamsResponse,
   usersResponse,
@@ -320,7 +321,13 @@ describe("offline issue workflow execution", () => {
 
   test("updateIssue dry-run supports project, cycle, due date, estimate, and additive labels", async () => {
     await withMockGraphql(
-      [issueLookupResponse(), labelsResponse(), projectsResponse(), cyclesResponse()],
+      [
+        issueLookupResponse(),
+        labelsResponse(),
+        projectsResponse(),
+        cyclesResponse(),
+        teamEstimates(),
+      ],
       async () => {
         const result = await updateIssue("STU-123", {
           project: "Transcriptor",
@@ -803,6 +810,106 @@ describe("offline issue workflow execution", () => {
       await getIssue("STU-123");
       expect(requests[0]?.variables).toMatchObject({ includeArchived: false });
     });
+  });
+
+  test("enforces estimate bounds and destination settings without blocking no-ops or clears", async () => {
+    const input = { team: "STU", title: "Test" };
+    await withMockGraphql(
+      [
+        teamsResponse(),
+        teamEstimates("t1", { issueEstimationType: "exponential", issueEstimationExtended: true }),
+      ],
+      async () => {
+        expect((await createIssue({ ...input, estimate: "64" })).input.estimate).toBe(64);
+      },
+    );
+    await withMockGraphql([teamsResponse()], async () => {
+      await expect(createIssue({ ...input, estimate: "65" })).rejects.toThrow(/64/);
+    });
+    for (const settings of [
+      { issueEstimationAllowZero: false },
+      { issueEstimationType: "notUsed" },
+    ]) {
+      await withMockGraphql(
+        [issueLookupResponse(), teamEstimates("t1", settings)],
+        async (requests) => {
+          await expect(updateIssue("STU-123", { estimate: "0", apply: true })).rejects.toThrow(
+            /zero|disabled/,
+          );
+          expect(requests).toHaveLength(2);
+        },
+      );
+    }
+    for (const estimate of ["3", "none"]) {
+      await withMockGraphql([issueLookupResponse(issueNode({ estimate: 3 }))], async (requests) => {
+        expect((await updateIssue("STU-123", { estimate })).input).toEqual(
+          estimate === "3" ? {} : { estimate: null },
+        );
+        expect(requests).toHaveLength(1);
+      });
+    }
+  });
+
+  test("validates and verifies an explicit unchanged estimate when moving teams", async () => {
+    const source = (estimate: number) =>
+      issueLookupResponse(
+        issueNode({
+          team: { id: "old", key: "OLD", name: "Old" },
+          estimate,
+        }),
+      );
+    const settings = teamEstimates("t1", { issueEstimationAllowZero: false });
+    await withMockGraphql([source(0), teamsResponse(), settings], async (requests) => {
+      await expect(
+        updateIssue("STU-123", { team: "STU", estimate: "0", apply: true }),
+      ).rejects.toThrow(/zero/);
+      expect(requests.at(-1)?.variables).toEqual({ id: "t1" });
+    });
+    const issue = issueNode({ identifier: "STU-456", estimate: 5 });
+    await withMockGraphql(
+      [source(4), teamsResponse(), settings, { issueUpdate: { success: true, issue } }],
+      async (requests) => {
+        await expect(
+          updateIssue("STU-123", { team: "STU", estimate: "4", apply: true }),
+        ).rejects.toThrow(/STU-456 requested 4, returned 5/);
+        expect(requests.at(-1)?.variables.input).toMatchObject({ teamId: "t1", estimate: 4 });
+      },
+    );
+  });
+
+  test("checks single issue estimates after successful writes", async () => {
+    const issue = issueNode({ estimate: 5 });
+    await withMockGraphql(
+      [teamsResponse(), teamEstimates(), { issueCreate: { success: true, issue } }],
+      async () => {
+        await expect(
+          createIssue({ team: "STU", title: "Test", estimate: "4", apply: true }),
+        ).rejects.toMatchObject({
+          type: "EstimateAdjustmentError",
+          details: {
+            applied: true,
+            adjustments: [{ identifier: "STU-123", requested: 4, returned: 5 }],
+            issues: [{ id: issue.id, identifier: issue.identifier, url: issue.url }],
+          },
+        });
+      },
+    );
+    for (const result of [
+      issue,
+      { ...issue, id: "other" },
+      { ...issue, estimate: undefined },
+      { ...issue, estimate: -1 },
+      { ...issue, estimate: 65 },
+    ]) {
+      await withMockGraphql(
+        [issueLookupResponse(), teamEstimates(), { issueUpdate: { success: true, issue: result } }],
+        async () => {
+          await expect(updateIssue("STU-123", { estimate: "4", apply: true })).rejects.toThrow(
+            result === issue ? /returned 5/ : /uncertain/,
+          );
+        },
+      );
+    }
   });
 
   test("updateIssue rejects fractional estimates", async () => {

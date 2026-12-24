@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { ConfigError } from "../errors.ts";
-import { executeGraphql } from "../graphql/client.ts";
+import { executeGraphql, type ExecuteOptions } from "../graphql/client.ts";
 import {
   COMMENT_CREATE,
   ISSUE_ARCHIVE,
@@ -41,6 +41,7 @@ import {
 } from "../graphql/documents.ts";
 import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
 import { resolveCycle } from "./cycles.ts";
+import { checkEstimates, estimateSettings } from "./estimates.ts";
 import {
   fetchIssueSearch,
   resolveSearchFilters,
@@ -192,13 +193,9 @@ export function parseEstimate(value: string | undefined): number | null | undefi
   if (value === undefined) return undefined;
   const normalized = value.trim().toLowerCase();
   if (["none", "null", "clear"].includes(normalized)) return null;
-  if (!/^\d+$/.test(value.trim())) {
-    throw new ConfigError("Estimate must be a non-negative integer, or none to clear.");
-  }
-  const estimate = Number(value);
-  if (!Number.isInteger(estimate) || estimate < 0) {
-    throw new ConfigError("Estimate must be a non-negative integer, or none to clear.");
-  }
+  const estimate = Number(normalized);
+  if (!/^\d+$/.test(normalized) || estimate > 64)
+    throw new ConfigError("Estimate must be an integer from 0 to 64, or none to clear.");
   return estimate;
 }
 
@@ -218,17 +215,20 @@ function parseLimit(value: number | undefined): number {
   return parsePositiveLimit(value, DEFAULT_ISSUE_SEARCH_LIMIT) ?? DEFAULT_ISSUE_SEARCH_LIMIT;
 }
 
-async function resolveAssignee(
+export async function resolveAssignee(
   assignee: string | undefined,
-  opts: IssueCommandOptions,
+  opts: IssueCommandOptions & { credentials?: ExecuteOptions },
 ): Promise<User | null | undefined> {
   if (assignee === undefined) return undefined;
   if (["none", "null", "unassigned"].includes(assignee.trim().toLowerCase())) return null;
-  return resolveUser(assignee, {
+  const user = await resolveUser(assignee, {
+    credentials: opts.credentials,
     debug: opts.debug,
     emptyMessage: `No active user found for assignee: ${assignee}`,
     ambiguousMessage: `Assignee reference is ambiguous: ${assignee}`,
   });
+  if (!user?.id) throw new ConfigError("Incomplete assignee response.");
+  return user;
 }
 
 export async function listStates(options: {
@@ -267,10 +267,10 @@ async function resolveState(
   );
 }
 
-async function resolveCycleForTeam(
+export async function resolveCycleForTeam(
   cycleRef: string | undefined,
-  team: TeamRef,
-  opts: IssueCommandOptions,
+  team: Pick<TeamRef, "id" | "key">,
+  opts: IssueCommandOptions & { credentials?: ExecuteOptions },
 ): Promise<Cycle | null | undefined> {
   if (cycleRef === undefined) return undefined;
   if (["none", "null", "clear"].includes(cycleRef.trim().toLowerCase())) return null;
@@ -654,6 +654,8 @@ function buildIssueUpdatePlan(
   }
   applyScalarChange(input, plannedChanges, "dueDate", issue.dueDate ?? null, dueDate);
   applyScalarChange(input, plannedChanges, "estimate", issue.estimate ?? null, estimate);
+  // The destination may use a different estimate scale even for the same value.
+  if (input.teamId && estimate !== undefined) input.estimate = estimate;
   applyLabelChanges(input, plannedChanges, issue, labels, addLabels, removeLabels);
 
   return { input, plannedChanges };
@@ -666,6 +668,7 @@ export async function updateIssue(
   const issue = await getIssue(ref, options);
   const resolved = await resolveUpdateFields(issue, options);
   const { input, plannedChanges } = buildIssueUpdatePlan(issue, options, resolved);
+  await estimateSettings(resolved.nextTeam.id, [input], options);
 
   if (Object.keys(input).length === 0 || !options.apply) {
     return { applied: false, issue, input, plannedChanges };
@@ -678,6 +681,7 @@ export async function updateIssue(
   );
   if (!result.issueUpdate.success)
     throw new ConfigError("Linear reported the issue was not updated.");
+  checkEstimates([{ requested: input.estimate, issue: result.issueUpdate.issue, id: issue.id }]);
   return { applied: true, issue, input, plannedChanges, result: result.issueUpdate.issue };
 }
 
@@ -718,7 +722,10 @@ export async function resolveIssueCreateScope(
 }
 
 export async function buildIssueCreateInput(options: IssueCreateOptions) {
-  return buildScopedIssueCreateInput(options, await resolveIssueCreateScope(options));
+  const scope = await resolveIssueCreateScope(options);
+  const input = await buildScopedIssueCreateInput(options, scope);
+  await estimateSettings(scope.team.id, [input], options);
+  return input;
 }
 
 export async function buildScopedIssueCreateInput(
@@ -771,6 +778,7 @@ export async function createIssue(options: IssueCreateOptions): Promise<IssueCre
   );
   if (!result.issueCreate.success)
     throw new ConfigError("Linear reported the issue was not created.");
+  checkEstimates([{ requested: input.estimate, issue: result.issueCreate.issue }]);
   return { applied: true, input, result: result.issueCreate.issue };
 }
 
