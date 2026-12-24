@@ -66,12 +66,24 @@ Relevant docs:
 
 ## Command Surface
 
+### Find an issue and its linked changes
+
+Both `issue get` and `issue attachments` accept an identifier, UUID, HTTPS Linear issue URL or `--branch <name>`. Use one at a time. URL lookup checks the workspace against the selected account. Branch lookup uses Linear’s Git integration. URL and branch lookups exclude archived issues. `issue get` shows the current identifier, branch and any `previousIdentifiers` from team moves.
+
+`issue attachments` lists attachment IDs, source types, creation times and canonical GitHub PR links. It omits other URLs, query strings, fragments, titles and integration metadata. Use `--github-prs` to filter before applying `--limit` (default 50). If `data.hasMore` is true, raise the limit to see more matches. A link alone cannot establish whether a PR merged or a change deployed.
+
+### Command examples
+
 Daily issue workflow:
 
 ```bash
 linear auth login
 linear auth whoami
 linear issue get STU-123
+linear issue get https://linear.app/acme/issue/STU-123/fix-export
+linear issue get --branch dev/stu-123-fix-export --json
+linear issue attachments STU-123 --limit 25 --json
+linear issue attachments --branch dev/stu-123-fix-export --github-prs --json
 linear issue search --team STU --state "In Progress" --limit 25
 linear issue search --query "export flow" --team STU
 linear issue search --project Transcriptor --limit 25
