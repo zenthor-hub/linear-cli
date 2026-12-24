@@ -227,7 +227,7 @@ Choose one of `--has-delegate`, `--no-delegate` or `--delegate-id <uuid>`. Combi
 
 Repeat `--sla-status` to match any of `low-risk`, `medium-risk`, `high-risk`, `breached`, `completed` or `failed`. Linear filters by status. Search and issue detail return the SLA deadline (`slaBreachesAt`), start and risk timestamps in JSON.
 
-Use `--snoozed` for issue snoozes ending after the search starts or `--not-snoozed` for absent or expired snoozes. Both use a single cutoff across pages and ignore inbox notification snoozes. Add `--state-type triage` to restrict the workflow state.
+Use `--snoozed` for issue snoozes ending after the search starts or `--not-snoozed` for absent or expired snoozes. Both ignore inbox notification snoozes. One command uses the same cutoff for every page it fetches. Running it again with `--after` sets a new cutoff. Add `--state-type triage` to restrict the workflow state.
 
 Search tables show lifecycle dates and full SLA deadline and snooze timestamps when present. Use `issue get` or `--json` for full timestamps. Both commands include the creator and read-only delegate.
 
