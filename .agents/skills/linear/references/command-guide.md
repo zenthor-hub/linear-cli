@@ -111,6 +111,26 @@ linear issue comments STU-123 --json
 linear issue relation list STU-123 --json
 ```
 
+### Link changes and follow discussions
+
+```bash
+linear issue link STU-123 https://github.com/example/app/pull/42 --json
+linear issue link STU-123 https://example.org/spec --json
+linear issue threads STU-123 --limit 20 --reply-limit 10 --json
+linear issue comment STU-123 --reply-to COMMENT_ID --body-file ./reply.md --json
+linear issue resolve-thread STU-123 COMMENT_ID --json
+linear issue reopen-thread STU-123 COMMENT_ID --json
+linear issue history STU-123 --limit 100 --json
+```
+
+Use the current issue identifier or UUID. Preview each write, then repeat with `--apply` after approval. Use the same profile for both steps.
+
+`issue link` strips query strings and fragments from GitHub PR links and uses the GitHub integration with link kind `links`. Other HTTPS URLs go to Linear in full on apply. Review the original URL before linking it. The CLI rejects embedded credentials and displays only the origin for generic links. Avoid private or signed URLs. A matching active attachment returns `duplicate: true` without writing. Concurrent clients can still race between the check and the write.
+
+`issue comments` keeps its flat output. Use `data.threads[].id` from `issue threads` for replies, resolution and reopening. The CLI checks that the root belongs to the issue and skips redundant resolution changes. A null `resolvedAt` means open.
+
+Threads and history follow pages up to `--limit`. Each thread includes up to `--reply-limit` replies. Both limits default to 50 and accept 1–500. Check `data.hasMore` and each thread’s `hasMoreReplies` before assuming completeness. History summarizes state, assignee, project, priority, due date, labels, description updates and archival or trash changes. It omits raw change payloads and description text.
+
 ## Discovery
 
 List workflow states:

@@ -1,0 +1,101 @@
+import type { Command } from "commander";
+
+import {
+  formatHistory,
+  formatThreads,
+  listHistory,
+  listThreads,
+} from "../commands/issue-activity.ts";
+import { linkIssue } from "../commands/issue-links.ts";
+import { setThreadResolution } from "../commands/issue-threads.ts";
+import { getIssueTarget } from "../commands/issues.ts";
+import { globals, run } from "./shared.ts";
+
+export function addIssueActivity(issue: Command) {
+  issue
+    .command("link")
+    .description("Link a GitHub pull request or HTTPS URL (dry-run unless --apply)")
+    .argument("<issue>")
+    .argument("<url>")
+    .option("--apply", "create the link")
+    .action(async function (this: Command, ref: string, url: string, opts: { apply?: boolean }) {
+      const g = globals(this);
+      await run(
+        "issue.link",
+        g,
+        () => linkIssue(ref, url, { ...opts, debug: g.debug }),
+        (data) => {
+          const target = `${data.target} on ${data.issue.identifier}`;
+          if (data.duplicate) return `Already linked ${target}`;
+          return data.applied
+            ? `Linked ${target}`
+            : `Dry run: would link ${target}. Re-run with --apply to execute.`;
+        },
+      );
+    });
+
+  issue
+    .command("threads")
+    .description("List root comments, resolution status and replies")
+    .argument("<issue>")
+    .option("--limit <n>", "max threads (default 50)", Number)
+    .option("--reply-limit <n>", "max replies per thread (default 50)", Number)
+    .action(async function (
+      this: Command,
+      ref: string,
+      opts: { limit?: number; replyLimit?: number },
+    ) {
+      const g = globals(this);
+      await run(
+        "issue.threads",
+        g,
+        () => listThreads(ref, { ...opts, debug: g.debug }),
+        formatThreads,
+      );
+    });
+
+  for (const action of ["resolve", "reopen"]) {
+    issue
+      .command(`${action}-thread`)
+      .description(`${action} an issue thread (dry-run unless --apply)`)
+      .argument("<issue>")
+      .argument("<comment-id>", "root comment ID")
+      .option("--apply", `${action} the thread`)
+      .action(async function (this: Command, ref: string, id: string, opts: { apply?: boolean }) {
+        const g = globals(this);
+        await run(
+          `issue.${action}-thread`,
+          g,
+          async () => {
+            const target = await getIssueTarget(ref, { debug: g.debug });
+            return setThreadResolution(target, id, action === "resolve", {
+              ...opts,
+              debug: g.debug,
+            });
+          },
+          (data) => {
+            const target = `thread ${id} on ${data.issue.identifier}`;
+            if (data.unchanged) return `No change to ${target}.`;
+            return data.applied
+              ? `${data.resolve ? "Resolved" : "Reopened"} ${target}.`
+              : `Dry run: would ${action} ${target}. Re-run with --apply to execute.`;
+          },
+        );
+      });
+  }
+
+  issue
+    .command("history")
+    .description("List issue change history")
+    .argument("<issue>")
+    .option("--limit <n>", "max entries (default 50)", Number)
+    .action(async function (this: Command, ref: string, opts: { limit?: number }) {
+      const g = globals(this);
+      await run(
+        "issue.history",
+        g,
+        () => listHistory(ref, { ...opts, debug: g.debug }),
+        formatHistory,
+      );
+    });
+}
