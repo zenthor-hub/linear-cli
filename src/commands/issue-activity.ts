@@ -33,6 +33,8 @@ async function collect<T>(
   for (let i = 0; i < 100; i++) {
     const first = Math.min(size, limit - nodes.length);
     const result = await page(after, first);
+    if (!Array.isArray(result?.nodes) || !result.pageInfo)
+      throw new ConfigError("Invalid pagination metadata.");
     if (result.nodes.length > first)
       throw new ConfigError("Issue activity exceeded the requested page size.");
     nodes.push(...result.nodes);

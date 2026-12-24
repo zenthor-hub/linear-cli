@@ -98,6 +98,12 @@ describe("issue by-pr", () => {
       });
     },
   );
+  test("rejects a malformed attachment list instead of returning characters", async () => {
+    const attachmentsForURL = { ...page([], null, false).attachmentsForURL, nodes: "x" };
+    await withMockGraphql([{ attachmentsForURL }], async () => {
+      await expect(listIssuesByPr(url)).rejects.toThrow("pagination metadata");
+    });
+  });
   test("stops a cursor cycle", async () => {
     await withMockGraphql([page([], "one"), page([], "two"), page([], "one")], async () => {
       await expect(listIssuesByPr(url)).rejects.toThrow("pagination cursor");
