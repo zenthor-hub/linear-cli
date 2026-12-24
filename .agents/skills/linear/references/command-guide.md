@@ -117,6 +117,19 @@ linear-admin users list --inactive --json
 
 Do not combine mutually exclusive filters such as `--private` with `--public`, or `--active` with `--inactive`.
 
+## Project mutations
+
+```bash
+linear project create --team STU --name "Export" --description-file ./summary.md --status Planned --priority urgent --json
+linear project update PROJECT_ID --team STU --priority none --json
+linear issue update STU-123 --project PROJECT_ID --json
+```
+
+- Creation requires `--team` (key, name, or ID) and `--name`. It rejects same-team names that match after trimming and ignoring case, including archived projects.
+- Creation and updates accept `--description` or `--description-file` (up to 255 Unicode characters), `--status` (name, type, or ID) and `--priority`. Omit optional fields to keep Linear's defaults on creation or existing values on update.
+- Use `none` (0), `urgent` (1), `high` (2), `medium` or `normal` (3), or `low` (4). Both `project get` and `project list` return numeric `priority` and text `priorityLabel`.
+- Review `data.input` before adding `--apply` to an approved write. Use `data.result.id` from creation to link existing issues individually. Unchanged priority produces no write.
+
 ## Issue Mutations
 
 Issue mutations are dry-run by default. A dry-run resolves references and returns the planned GraphQL input without changing Linear.

@@ -28,6 +28,7 @@ import {
 } from "./commands/issues.ts";
 import { createLabel, formatLabelsList, listLabels } from "./commands/labels.ts";
 import {
+  createProject,
   formatProject,
   formatProjectUpdatesList,
   formatProjectsList,
@@ -36,6 +37,8 @@ import {
   listProjectUpdates,
   postProjectUpdate,
   updateProject,
+  type ProjectCreateOptions,
+  type ProjectUpdateOptions,
 } from "./commands/projects.ts";
 import { ConfigError } from "./errors.ts";
 import { renderTable } from "./output/format.ts";
@@ -451,7 +454,7 @@ labels
     );
   });
 
-const project = program.command("project").description("Project discovery and update commands");
+const project = program.command("project").description("Find, create, and update projects");
 
 project
   .command("list")
@@ -491,6 +494,31 @@ project
   });
 
 project
+  .command("create")
+  .description("Create a project for one team (dry-run unless --apply)")
+  .requiredOption("--team <team>", "team key, name, or ID")
+  .requiredOption("--name <name>", "project name")
+  .option("--description <text>", "short project description (max 255 Unicode characters)")
+  .option("--description-file <file>", "read the short project description from a file")
+  .option("--status <status>", "project status name, type, or ID")
+  .option("--priority <priority>", "none, urgent, high, medium (normal), low, or 0-4")
+  .option("--apply", "create the project (dry-run by default)")
+  .action(async function (this: Command, opts: ProjectCreateOptions) {
+    const g = globals(this);
+    await run(
+      "project.create",
+      g,
+      () => createProject({ ...opts, debug: g.debug }),
+      (data) => {
+        if (!data.applied) {
+          return `Dry run: would create a project for ${data.team.key} with input:\n${JSON.stringify(data.input, null, 2)}\nRe-run with --apply to execute.`;
+        }
+        return `Created ${data.result.name} (${data.result.id}) -> ${data.result.url}`;
+      },
+    );
+  });
+
+project
   .command("update")
   .description("Update a project (dry-run unless --apply)")
   .argument("<project>", "project name or ID")
@@ -498,24 +526,12 @@ project
   .option("--description-file <file>", "read the new short project description from a file")
   .option("--name <name>", "new project name")
   .option("--status <status>", "project status name, type, or ID")
+  .option("--priority <priority>", "none, urgent, high, medium (normal), low, or 0-4")
   .option("--start-date <date>", "start date YYYY-MM-DD, or none to clear")
   .option("--target-date <date>", "target date YYYY-MM-DD, or none to clear")
   .option("--team <team>", "disambiguate the project by team key/name/ID")
   .option("--apply", "execute the update (dry-run by default)")
-  .action(async function (
-    this: Command,
-    ref: string,
-    opts: {
-      description?: string;
-      descriptionFile?: string;
-      name?: string;
-      status?: string;
-      startDate?: string;
-      targetDate?: string;
-      team?: string;
-      apply?: boolean;
-    },
-  ) {
+  .action(async function (this: Command, ref: string, opts: ProjectUpdateOptions) {
     const g = globals(this);
     await run(
       "project.update",

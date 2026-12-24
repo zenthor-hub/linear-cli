@@ -46,7 +46,7 @@ import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
 import { resolveCycle } from "./cycles.ts";
 import { resolveLabels } from "./labels.ts";
 import { resolveProject, resolveProjectReference } from "./projects.ts";
-import { credentialOptions, singleMatch } from "./shared.ts";
+import { credentialOptions, parsePriority, singleMatch } from "./shared.ts";
 import { resolveTeam } from "./teams.ts";
 import { resolveUser } from "./users.ts";
 
@@ -151,14 +151,6 @@ export const ISSUE_RELATION_TYPES = ["blocks", "duplicate", "related", "similar"
 export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
 
 const ISSUE_IDENTIFIER = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/;
-const PRIORITY_BY_LABEL: Record<string, number> = {
-  none: 0,
-  urgent: 1,
-  high: 2,
-  normal: 3,
-  medium: 3,
-  low: 4,
-};
 const DUE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 async function readOptionalText(
@@ -173,17 +165,6 @@ async function readOptionalText(
   return readFile(file, "utf8").catch(() => {
     throw new ConfigError(`Could not read ${field} file: ${file}`);
   });
-}
-
-function parsePriority(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.trim().toLowerCase();
-  if (/^[0-4]$/.test(normalized)) return Number(normalized);
-  const priority = PRIORITY_BY_LABEL[normalized];
-  if (priority === undefined) {
-    throw new ConfigError("Priority must be one of none, urgent, high, normal, low, or 0-4.");
-  }
-  return priority;
 }
 
 function parseDueDate(value: string | undefined): string | null | undefined {

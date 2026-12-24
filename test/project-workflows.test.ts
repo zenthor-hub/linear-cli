@@ -2,7 +2,9 @@ import { describe, expect, test } from "vitest";
 
 import { searchIssues } from "../src/commands/issues.ts";
 import {
+  createProject,
   formatProject,
+  formatProjectsList,
   getProject,
   listProjectUpdates,
   listProjects,
@@ -32,7 +34,8 @@ describe("offline project workflows", () => {
             health: "atRisk",
             startDate: "2026-02-01",
             targetDate: "2026-05-01",
-            projectUpdates: [projectUpdateNode({ health: "atRisk" })],
+            projectUpdates: projectUpdatesResponse([projectUpdateNode({ health: "atRisk" })])
+              .projectUpdates,
           }),
         ]),
       ],
@@ -43,9 +46,13 @@ describe("offline project workflows", () => {
           health: "atRisk",
           startDate: "2026-02-01",
           targetDate: "2026-05-01",
-          projectUpdates: [{ health: "atRisk" }],
+          priority: 2,
+          priorityLabel: "High",
+          projectUpdates: { nodes: [{ health: "atRisk" }] },
         });
         expect(formatProject(project)).toContain("Recent updates: 1");
+        expect(formatProject(project)).toContain("Priority: High");
+        expect(requests[0]?.query).toMatch(/priority\s+priorityLabel/);
         expect(requests[0]?.query).toContain("projectUpdates");
       },
     );
@@ -59,12 +66,137 @@ describe("offline project workflows", () => {
       });
 
       expect(projects[0]?.id).toBe("p1");
+      expect(formatProjectsList(projects).rows[0]?.priority).toBe("High");
+      expect(requests[0]?.query).toMatch(/priority\s+priorityLabel/);
       expect(project.id).toBe("p1");
       expect(requests[0]?.query).not.toContain("projectUpdates");
       expect(requests[0]?.variables.includeArchived).toBe(false);
       expect(requests[1]?.query).not.toContain("projectUpdates");
       expect(requests[1]?.variables.includeArchived).toBe(true);
     });
+  });
+
+  test("createProject previews the resolved input and applies it only when requested", async () => {
+    const options = {
+      name: "  Export  ",
+      team: "stu",
+      description: "Ship export",
+      status: "started",
+      priority: "Urgent",
+    };
+    const input = {
+      name: "Export",
+      teamIds: ["t1"],
+      description: "Ship export",
+      statusId: "ps1",
+      priority: 1,
+    };
+    const reads = [projectStatusesResponse(), teamsResponse(), projectsResponse()];
+    await withMockGraphql([...reads], async (requests) => {
+      const plan = await createProject(options);
+      expect(plan).toMatchObject({ applied: false, input, team: { key: "STU" } });
+      expect(requests).toHaveLength(3);
+      expect(requests[2]?.variables).toMatchObject({
+        filter: {
+          accessibleTeams: { some: { id: { eq: "t1" } } },
+          name: { containsIgnoreCase: "Export" },
+        },
+        includeArchived: true,
+      });
+    });
+
+    const project = projectNode({ name: "Export", priority: 1, priorityLabel: "Urgent" });
+    await withMockGraphql(
+      [...reads, { projectCreate: { success: true, project } }],
+      async (requests) => {
+        const created = await createProject({ ...options, apply: true });
+        expect(created).toMatchObject({ applied: true, result: project });
+        expect(requests.at(-1)?.query).toContain("mutation ProjectCreate(");
+        expect(requests.at(-1)?.variables).toEqual({ input });
+      },
+    );
+  });
+
+  test("createProject omits unspecified fields and rejects an unsuccessful mutation", async () => {
+    const options = { team: "STU", name: "Export" };
+    await withMockGraphql([teamsResponse(), projectsResponse([])], async () => {
+      expect((await createProject(options)).input).toStrictEqual({
+        teamIds: ["t1"],
+        name: "Export",
+      });
+    });
+    await withMockGraphql(
+      [teamsResponse(), projectsResponse([]), { projectCreate: { success: false, project: null } }],
+      async () => {
+        await expect(createProject({ ...options, apply: true })).rejects.toThrow(/not created/);
+      },
+    );
+  });
+
+  test.each([null, "2026-03-01"])(
+    "createProject rejects duplicate names on later pages (archivedAt %s)",
+    async (archivedAt) => {
+      await withMockGraphql(
+        [
+          teamsResponse(),
+          { projects: { nodes: [], pageInfo: { hasNextPage: true, endCursor: "next" } } },
+          projectsResponse([projectNode({ archivedAt })]),
+        ],
+        async (requests) => {
+          await expect(
+            createProject({ team: "STU", name: " TRANSCRIPTOR ", apply: true }),
+          ).rejects.toThrow(/already exists for STU.*p1/);
+          expect(requests).toHaveLength(3);
+          expect(requests[2]?.variables.after).toBe("next");
+        },
+      );
+    },
+  );
+
+  test("invalid create arguments fail before a request", async () => {
+    await withMockGraphql([], async (requests) => {
+      for (const invalid of [
+        { name: "  " },
+        { team: "" },
+        { status: " " },
+        { priority: "5" },
+        { priority: "constructor" },
+        { description: "🎧".repeat(256) },
+        { description: "Summary", descriptionFile: "summary.md" },
+      ]) {
+        await expect(
+          createProject({ name: "Export", team: "STU", apply: true, ...invalid }),
+        ).rejects.toThrow(ConfigError);
+      }
+      expect(requests).toHaveLength(0);
+    });
+  });
+
+  test("a project ID cannot bypass the team filter on priority updates", async () => {
+    await withMockGraphql([teamsResponse(), projectsResponse([])], async (requests) => {
+      await expect(
+        updateProject("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", {
+          team: "STU",
+          priority: "urgent",
+          apply: true,
+        }),
+      ).rejects.toThrow(/No project found for STU/);
+      expect(requests[1]?.variables.filter).toEqual({
+        accessibleTeams: { some: { id: { eq: "t1" } } },
+      });
+    });
+  });
+
+  test("updateProject clears priority without changing other fields", async () => {
+    const project = projectNode({ priority: 0, priorityLabel: "No priority" });
+    await withMockGraphql(
+      [projectsResponse(), { projectUpdate: { success: true, project } }],
+      async (requests) => {
+        const result = await updateProject("Transcriptor", { priority: "none", apply: true });
+        expect(result.result?.priority).toBe(0);
+        expect(requests[1]?.variables).toEqual({ id: "p1", input: { priority: 0 } });
+      },
+    );
   });
 
   test("updateProject dry-run resolves current state and planned changes", async () => {
@@ -78,6 +210,7 @@ describe("offline project workflows", () => {
           description: "New description",
           name: "Transcriptor v2",
           status: "Paused",
+          priority: "urgent",
           startDate: "2026-02-01",
           targetDate: "2026-04-01",
         });
@@ -88,11 +221,13 @@ describe("offline project workflows", () => {
           name: "Transcriptor v2",
           description: "New description",
           statusId: "ps2",
+          priority: 1,
           startDate: "2026-02-01",
           targetDate: "2026-04-01",
         });
         expect(result.plannedChanges).toMatchObject({
           status: { from: "In Progress", to: "Paused" },
+          priority: { from: 2, to: 1 },
           startDate: { from: "2026-01-01", to: "2026-02-01" },
         });
         expect(requests).toHaveLength(2);
@@ -138,6 +273,7 @@ describe("offline project workflows", () => {
     await withMockGraphql([projectsResponse()], async (requests) => {
       const result = await updateProject("Transcriptor", {
         description: "Transcription work",
+        priority: "2",
         apply: true,
       });
 

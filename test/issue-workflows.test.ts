@@ -340,6 +340,26 @@ describe("offline issue workflow execution", () => {
     );
   });
 
+  test("updateIssue associates an existing issue with a project in its team", async () => {
+    const project = { id: "p1", name: "Transcriptor" };
+    await withMockGraphql(
+      [
+        issueLookupResponse(),
+        projectsResponse(),
+        { issueUpdate: { success: true, issue: issueNode({ project }) } },
+      ],
+      async (requests) => {
+        const result = await updateIssue("STU-123", { project: "p1", apply: true });
+        expect(requests[1]?.variables).toMatchObject({
+          filter: { accessibleTeams: { some: { id: { eq: "t1" } } } },
+          includeArchived: false,
+        });
+        expect(requests[2]?.variables).toEqual({ id: "i1", input: { projectId: "p1" } });
+        expect(result.result?.project).toEqual(project);
+      },
+    );
+  });
+
   test("updateIssue rejects combining replace and additive labels", async () => {
     await withMockGraphql([issueLookupResponse()], async () => {
       await expect(updateIssue("STU-123", { label: ["bug"], addLabel: ["bug"] })).rejects.toThrow(

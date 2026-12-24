@@ -4,6 +4,7 @@ import { ConfigError } from "../errors.ts";
 import { executeGraphql } from "../graphql/client.ts";
 import {
   PROJECT_BY_ID_QUERY,
+  PROJECT_CREATE,
   PROJECT_REFERENCE_BY_ID_QUERY,
   PROJECT_STATUSES_QUERY,
   PROJECT_UPDATE,
@@ -13,6 +14,7 @@ import {
   PROJECTS_DETAIL_QUERY,
   type Project,
   type ProjectByIdResult,
+  type ProjectCreateResult,
   type ProjectReference,
   type ProjectReferenceByIdResult,
   type ProjectStatus,
@@ -27,7 +29,7 @@ import {
 } from "../graphql/documents.ts";
 import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
 import { parsePositiveLimit } from "./issues.ts";
-import { credentialOptions, singleMatch } from "./shared.ts";
+import { credentialOptions, parsePriority, singleMatch } from "./shared.ts";
 import { resolveTeam } from "./teams.ts";
 
 export interface ProjectCommandOptions {
@@ -37,14 +39,24 @@ export interface ProjectCommandOptions {
   limit?: number;
 }
 
-export interface ProjectUpdateOptions extends ProjectCommandOptions {
-  name?: string;
+interface ProjectWriteOptions {
   description?: string;
   descriptionFile?: string;
   status?: string;
+  priority?: string;
+  debug?: boolean;
+  apply?: boolean;
+}
+
+export interface ProjectCreateOptions extends ProjectWriteOptions {
+  team: string;
+  name: string;
+}
+
+export interface ProjectUpdateOptions extends ProjectCommandOptions, ProjectWriteOptions {
+  name?: string;
   startDate?: string;
   targetDate?: string;
-  apply?: boolean;
 }
 
 export interface ProjectMutationData {
@@ -225,8 +237,8 @@ export async function getProject(
   options: ProjectCommandOptions = {},
 ): Promise<Project> {
   const includeArchived = options.includeArchived ?? true;
-  // UUID-ish or Linear model IDs: try direct lookup first when it looks like an id.
-  if (/^[0-9a-f-]{20,}$/i.test(ref)) {
+  // Direct lookup by ID cannot enforce a team filter.
+  if (/^[0-9a-f-]{20,}$/i.test(ref) && options.team === undefined) {
     const data = await executeGraphql<ProjectByIdResult>(
       PROJECT_BY_ID_QUERY,
       { id: ref },
@@ -237,7 +249,7 @@ export async function getProject(
     }
   }
 
-  const team = options.team ? await resolveTeam(options.team, options) : undefined;
+  const team = options.team === undefined ? undefined : await resolveTeam(options.team, options);
   const projects = await fetchAllNodes<Project, ProjectsResult>(
     PROJECTS_DETAIL_QUERY,
     (data) => data.projects,
@@ -296,6 +308,69 @@ export async function resolveProjectStatus(
   );
 }
 
+async function resolveProjectFields(options: ProjectWriteOptions) {
+  const priority = parsePriority(options.priority);
+  const description = await readOptionalText(
+    options.description,
+    options.descriptionFile,
+    "description",
+  );
+  validateProjectDescription(description);
+  const status =
+    options.status === undefined
+      ? undefined
+      : await resolveProjectStatus(options.status, { debug: options.debug });
+  return { description, status, priority };
+}
+
+export async function createProject(options: ProjectCreateOptions) {
+  const name = options.name.trim();
+  if (!name) throw new ConfigError("Project name cannot be empty.");
+  if (!options.team.trim()) throw new ConfigError("Project team is required.");
+  const { description, status, priority } = await resolveProjectFields(options);
+  const team = await resolveTeam(options.team.trim(), options);
+  const credentials = await credentialOptions(options.debug);
+  const normalized = name.toLowerCase();
+  const [existing] = await fetchNodes<ProjectReference, ProjectReferencesResult>(
+    PROJECTS_QUERY,
+    (data) => data.projects,
+    credentials,
+    {
+      filter: { ...projectFilter(team), name: { containsIgnoreCase: name } },
+      includeArchived: true,
+    },
+    {
+      match: (project) => project.name.trim().toLowerCase() === normalized,
+      limit: 1,
+      maxPagesExceededMessage: "Could not finish checking for duplicate projects.",
+    },
+  );
+  if (existing) {
+    throw new ConfigError(
+      `Project already exists for ${team.key}: ${existing.name} (${existing.id})${existing.archivedAt ? " [archived]" : ""}. See ${existing.url}`,
+    );
+  }
+
+  const input = {
+    name,
+    teamIds: [team.id],
+    ...(description !== undefined && { description }),
+    ...(status && { statusId: status.id }),
+    ...(priority !== undefined && { priority }),
+  };
+  if (!options.apply) return { applied: false, team, input } as const;
+
+  const { projectCreate } = await executeGraphql<ProjectCreateResult>(
+    PROJECT_CREATE,
+    { input },
+    credentials,
+  );
+  if (!projectCreate.success || !projectCreate.project) {
+    throw new ConfigError("Linear reported the project was not created.");
+  }
+  return { applied: true, team, input, result: projectCreate.project } as const;
+}
+
 function applyProjectScalarChange(
   input: Record<string, unknown>,
   plannedChanges: Record<string, { from: unknown; to: unknown }>,
@@ -311,8 +386,7 @@ function applyProjectScalarChange(
 function buildProjectUpdatePlan(
   project: Project,
   options: ProjectUpdateOptions,
-  description: string | undefined,
-  status: ProjectStatus | undefined,
+  fields: Awaited<ReturnType<typeof resolveProjectFields>>,
   startDate: string | null | undefined,
   targetDate: string | null | undefined,
 ): {
@@ -321,8 +395,10 @@ function buildProjectUpdatePlan(
 } {
   const input: Record<string, unknown> = {};
   const plannedChanges: Record<string, { from: unknown; to: unknown }> = {};
+  const { description, status, priority } = fields;
 
   applyProjectScalarChange(input, plannedChanges, "name", project.name, options.name);
+  applyProjectScalarChange(input, plannedChanges, "priority", project.priority, priority);
   applyProjectScalarChange(
     input,
     plannedChanges,
@@ -357,25 +433,16 @@ export async function updateProject(
   options: ProjectUpdateOptions = {},
 ): Promise<ProjectMutationData> {
   const project = await getProject(ref, options);
-  const description = await readOptionalText(
-    options.description,
-    options.descriptionFile,
-    "description",
-  );
-  validateProjectDescription(description);
   if (options.name !== undefined && !options.name.trim()) {
     throw new ConfigError("Project name cannot be empty.");
   }
-  const status = options.status
-    ? await resolveProjectStatus(options.status, { debug: options.debug })
-    : undefined;
+  const fields = await resolveProjectFields(options);
   const startDate = parseProjectDate(options.startDate, "start date");
   const targetDate = parseProjectDate(options.targetDate, "target date");
   const { input, plannedChanges } = buildProjectUpdatePlan(
     project,
     options,
-    description,
-    status,
+    fields,
     startDate,
     targetDate,
   );
@@ -459,11 +526,12 @@ export async function listProjectUpdates(
 }
 
 export function formatProject(project: Project): string {
-  const updates = project.projectUpdates ?? [];
+  const updates = project.projectUpdates.nodes;
   const latest = updates[0];
   return [
     project.name,
     `Status: ${project.status.name} (${project.status.type})`,
+    `Priority: ${project.priorityLabel}`,
     `State: ${project.state}`,
     `Health: ${project.health ?? "(none)"}`,
     `Dates: ${project.startDate ?? "(no start)"} -> ${project.targetDate ?? "(no target)"}`,
@@ -482,10 +550,11 @@ export function formatProjectsList(projects: ProjectReference[]): {
     rows: projects.map((project) => ({
       name: project.name,
       status: project.status.name,
+      priority: project.priorityLabel,
       state: project.state,
       id: project.id,
     })),
-    columns: ["name", "status", "state", "id"],
+    columns: ["name", "status", "priority", "state", "id"],
   };
 }
 

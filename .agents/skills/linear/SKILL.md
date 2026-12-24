@@ -59,6 +59,17 @@ linear notification subscription list --json
 linear notification category-channel get --json
 ```
 
+## Project workflow
+
+```bash
+linear --profile mirelo project create --team STU --name "Export" --description "Ship export" --status Planned --priority urgent --json
+linear --profile mirelo project get PROJECT_ID --team STU --json
+linear --profile mirelo project update PROJECT_ID --team STU --priority high --json
+linear --profile mirelo issue update STU-123 --project PROJECT_ID --json
+```
+
+Preview each write and add `--apply` only after approval. Use the created project's `data.result.id` for subsequent commands. Check `priority` and `priorityLabel` with `project get` or `project list`. If creation reports an existing name, inspect the matching project before proceeding.
+
 ## Docs workflow
 
 `<ref>` is a linear.app document URL (`https://linear.app/<org>/document/<title>-<slugId>`), the trailing slugId, or a UUID. Use this instead of opening linear.app document URLs in a browser (they hand off to the desktop app) or raw GraphQL.
