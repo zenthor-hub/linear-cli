@@ -28,6 +28,11 @@ export interface IssueSearchFilters {
   stateType?: string[];
   dueFrom?: string;
   dueBefore?: string;
+  creator?: string;
+  createdSince?: string;
+  createdBefore?: string;
+  completedSince?: string;
+  completedBefore?: string;
   updatedSince?: string;
   updatedBefore?: string;
   blocked?: boolean;
@@ -64,9 +69,13 @@ function bound(value: string, flag: string, timestamp: boolean): string {
   );
 }
 
-function dateRange(lower: string | undefined, upper: string | undefined, field: "due" | "updated") {
-  const timestamp = field === "updated";
-  const start = timestamp ? "--updated-since" : "--due-from";
+function dateRange(
+  lower: string | undefined,
+  upper: string | undefined,
+  field: "due" | "updated" | "created" | "completed",
+) {
+  const timestamp = field !== "due";
+  const start = timestamp ? `--${field}-since` : "--due-from";
   const end = `--${field}-before`;
   const gte = lower === undefined ? undefined : bound(lower, start, timestamp);
   const lt = upper === undefined ? undefined : bound(upper, end, timestamp);
@@ -91,8 +100,12 @@ export function searchFilters(options: IssueSearchOptions): Record<string, unkno
   if (options.dueFrom !== undefined || options.dueBefore !== undefined) {
     filter.dueDate = dateRange(options.dueFrom, options.dueBefore, "due");
   }
-  if (options.updatedSince !== undefined || options.updatedBefore !== undefined) {
-    filter.updatedAt = dateRange(options.updatedSince, options.updatedBefore, "updated");
+  for (const field of ["created", "updated", "completed"] as const) {
+    const since = options[`${field}Since`];
+    const before = options[`${field}Before`];
+    if (since !== undefined || before !== undefined) {
+      filter[`${field}At`] = dateRange(since, before, field);
+    }
   }
   // Existence narrows positive searches. A closed blocker can still have a relation,
   // so --unblocked must also consider issues with incoming links.

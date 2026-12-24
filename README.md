@@ -201,9 +201,18 @@ Use `linear` for tickets. Use `linear-admin` for workspace/admin tasks. Keep raw
 
 ### Issue search
 
+```bash
+linear issue search --creator me --created-since 2026-03-01 --created-before 2026-04-01 --json
+linear issue search --query export --completed-since 2026-03-01 --completed-before 2026-04-01
+```
+
+Filter by creator (email, name, ID or `me`) and by creation, update or completion time. Each `--*-since` includes the start and each `--*-before` excludes the end. Dates mean midnight UTC. ISO timestamps require a timezone. Reopening an issue clears `completedAt`, so completion searches only report current completions.
+
+Search tables show lifecycle dates. Use `issue get` or `--json` for full timestamps. Both commands include the creator and read-only delegate.
+
 Combine filters with or without `--query`. Use `--blocked` for issues with open blockers and `--blocking` for issues blocking open work. `--unblocked` only checks for the absence of open blockers. Pair it with `--state-type` to select a workflow stage across teams. `--include-dependencies` lists open issues in each direction as `dependencies.blockedBy` and `dependencies.blocks`.
 
-JSON keeps the issue array in `data`. If `pageInfo.hasNextPage` is true, repeat the search with `--after <pageInfo.endCursor>` to check more candidates. Check `children.pageInfo` and `labels.pageInfo` on each issue to see whether either list extends past 50 entries.
+JSON keeps the issue array in `data`. If `pageInfo.hasNextPage` is true, repeat the search with `--after <pageInfo.endCursor>` to check more candidates. Check `children.pageInfo` and `labels.pageInfo` on each issue to see whether either list extends past 50 entries. For more children, start a fresh `issue search --parent STU-123 --json` and paginate with that search’s cursor.
 
 ### Coverage note
 
