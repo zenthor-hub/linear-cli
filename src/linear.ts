@@ -123,6 +123,17 @@ issue
   .option("--team <team>", "team key, name, or ID")
   .option("--state <state>", "state name/type/ID; requires --team")
   .option("--assignee <user>", "assignee email/name/ID, me, or unassigned")
+  .option("--has-delegate", "issues with a delegate")
+  .option("--no-delegate", "issues without a delegate")
+  .option("--delegate-id <uuid>", "exact delegate user ID")
+  .option(
+    "--sla-status <status>",
+    "low-risk, medium-risk, high-risk, breached, completed, or failed (repeat for any)",
+    collect,
+    [],
+  )
+  .option("--snoozed", "issues with an active triage snooze")
+  .option("--not-snoozed", "issues with no snooze or an expired triage snooze")
   .option("--project <project>", "project name or ID; scoped to --team when provided")
   .option(
     "--milestone <milestone>",
@@ -157,6 +168,7 @@ issue
   .action(async function (
     this: Command,
     opts: IssueSearchFilters & {
+      delegate?: boolean;
       team?: string;
       state?: string;
       assignee?: string;
@@ -172,7 +184,7 @@ issue
     await run(
       "issue.search",
       g,
-      () => searchIssuePage({ ...opts, debug: g.debug }),
+      () => searchIssuePage({ ...opts, noDelegate: opts.delegate === false, debug: g.debug }),
       ({ nodes, pageInfo }) => {
         const { rows, columns } = formatIssuesList(nodes);
         const more = pageInfo.hasNextPage

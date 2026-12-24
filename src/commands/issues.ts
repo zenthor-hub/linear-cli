@@ -1055,6 +1055,15 @@ const lifecycleFields = {
   autoArchivedAt: "Auto-archived",
 } as const;
 
+const timingFields = {
+  snoozedUntilAt: "Snoozed until",
+  slaStartedAt: "SLA started",
+  slaMediumRiskAt: "SLA medium risk",
+  slaHighRiskAt: "SLA high risk",
+  slaBreachesAt: "SLA deadline",
+} as const;
+const detailFields = { ...lifecycleFields, ...timingFields };
+const detailKeys = Object.keys(detailFields) as (keyof typeof detailFields)[];
 const lifecycleKeys = Object.keys(lifecycleFields) as (keyof typeof lifecycleFields)[];
 
 export function formatIssue(issue: IssueSummary): string {
@@ -1071,9 +1080,7 @@ export function formatIssue(issue: IssueSummary): string {
     `Assignee: ${issue.assignee ? `${issue.assignee.name} <${issue.assignee.email}>` : "(unassigned)"}`,
     `Creator: ${issue.creator?.email ?? "(none)"}`,
     `Delegate: ${issue.delegate?.email ?? "(none)"}`,
-    ...lifecycleKeys
-      .filter((key) => issue[key])
-      .map((key) => `${lifecycleFields[key]}: ${issue[key]}`),
+    ...detailKeys.filter((key) => issue[key]).map((key) => `${detailFields[key]}: ${issue[key]}`),
     `Priority: ${issue.priorityLabel}`,
     `Project: ${issue.project?.name ?? "(none)"}`,
     `Milestone: ${issue.projectMilestone?.name ?? "(none)"}`,
@@ -1112,6 +1119,8 @@ export function formatIssuesList(issues: IssueSearchHit[]): {
       creator: issue.creator?.email ?? "",
       delegate: issue.delegate?.email ?? "",
       ...Object.fromEntries(lifecycleKeys.map((key) => [key, issue[key]?.slice(0, 10)])),
+      snoozedUntilAt: issue.snoozedUntilAt,
+      slaBreachesAt: issue.slaBreachesAt,
       priority: issue.priorityLabel,
       project: issue.project?.name ?? "",
       blockedBy: issue.dependencies?.blockedBy.map((peer) => peer.identifier).join(", "),
@@ -1127,7 +1136,13 @@ export function formatIssuesList(issues: IssueSearchHit[]): {
       ...(issues.some((issue) => issue.dependencies) ? ["blockedBy", "blocks"] : []),
     ],
   };
-  for (const key of ["creator", "delegate", ...lifecycleKeys] as const) {
+  for (const key of [
+    "creator",
+    "delegate",
+    "slaBreachesAt",
+    "snoozedUntilAt",
+    ...lifecycleKeys,
+  ] as const) {
     if (issues.some((issue) => issue[key])) table.columns.push(key);
   }
   if (issues.some((issue) => issue.projectMilestone)) table.columns.push("milestone");
