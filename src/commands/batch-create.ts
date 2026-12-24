@@ -13,7 +13,7 @@ import {
   type IssueBatchCreateResult,
   type ViewerResult,
 } from "../graphql/documents.ts";
-import { checkEstimates, estimateSettings } from "./estimates.ts";
+import { checkEstimates, estimateSettings, estimateValue } from "./estimates.ts";
 import { buildScopedIssueCreateInput, resolveIssueCreateScope } from "./issues.ts";
 import { credentialOptions, readTextInput } from "./shared.ts";
 
@@ -30,7 +30,7 @@ const rowSchema = z.strictObject({
   title: ref,
   description: z.string().optional(),
   priority: z.union([ref, z.int().min(0).max(4)]).optional(),
-  estimate: z.int().min(0).max(64).optional(),
+  estimate: estimateValue.optional(),
   dueDate: z.iso.date().optional(),
   state: ref.optional(),
   assignee: ref.optional(),
@@ -213,7 +213,7 @@ export async function batchCreateIssues(options: IssueBatchOptions) {
     throw new ConfigError("Plan must have one unique UUID for each issue key.");
   }
 
-  const credentials = await credentialOptions(options.debug);
+  const credentials = { ...(await credentialOptions(options.debug)), refreshOnUnauthorized: false };
   const plan = await resolveBatch(spec.data, rows, ids, credentials, preview);
   if (preview && !isDeepStrictEqual(plan, preview)) {
     throw new ConfigError(
@@ -225,7 +225,7 @@ export async function batchCreateIssues(options: IssueBatchOptions) {
   const response = await executeGraphql<IssueBatchCreateResult>(
     ISSUE_BATCH_CREATE,
     { input: plan.input },
-    { ...credentials, refreshOnUnauthorized: false },
+    credentials,
   ).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : "Request failed";
     throw new CliError(

@@ -5,6 +5,8 @@ import { executeGraphql, type ExecuteOptions } from "../graphql/client.ts";
 import { TEAM_ESTIMATES } from "../graphql/documents.ts";
 import { credentialOptions } from "./shared.ts";
 
+export const estimateValue = z.int().min(0).max(64);
+
 const settings = z.object({
   id: z.string(),
   issueEstimationType: z.enum(["notUsed", "linear", "fibonacci", "exponential", "tShirt"]),
@@ -41,39 +43,54 @@ interface EstimateResult {
   id: string;
   identifier: string;
   estimate: number | null;
+  key?: string;
+  url?: string;
 }
 
 export class EstimateAdjustmentError extends CliError {
   override readonly type = "EstimateAdjustmentError";
   constructor(
-    readonly details: { identifier: string; requested: number | null; returned: number | null }[],
+    readonly details: {
+      applied: true;
+      adjustments: { identifier: string; requested: number | null; returned: number | null }[];
+      issues: EstimateResult[];
+    },
   ) {
     super(
       "Write succeeded with different estimates. " +
-        details
+        details.adjustments
           .map((d) => `${d.identifier} requested ${d.requested}, returned ${d.returned}`)
           .join(", ") +
-        ". Inspect before any further write.",
+        ". Do not retry. Inspect the affected issues.",
     );
   }
 }
 
 export function checkEstimates(rows: { requested: unknown; issue: EstimateResult; id?: string }[]) {
+  if (!rows.some(({ requested }) => requested !== undefined)) return;
   const adjustments = [];
   for (const { requested, issue, id } of rows) {
-    if (requested === undefined) continue;
     if (
       !issue?.id ||
       !issue.identifier ||
       (id && issue.id !== id) ||
-      (issue.estimate !== null && !Number.isFinite(issue.estimate)) ||
-      (requested !== null && typeof requested !== "number")
+      (issue.estimate !== null && !estimateValue.safeParse(issue.estimate).success) ||
+      (requested !== undefined && requested !== null && typeof requested !== "number")
     )
       throw new CliError(
         "Estimate outcome uncertain. Inspect the affected issues before retrying.",
       );
-    if (requested !== issue.estimate)
+    if (requested !== undefined && requested !== issue.estimate)
       adjustments.push({ identifier: issue.identifier, requested, returned: issue.estimate });
   }
-  if (adjustments.length) throw new EstimateAdjustmentError(adjustments);
+  if (adjustments.length) {
+    const issues = rows.map(({ issue: { id, identifier, estimate, key, url } }) => ({
+      id,
+      identifier,
+      estimate,
+      key,
+      url,
+    }));
+    throw new EstimateAdjustmentError({ applied: true, adjustments, issues });
+  }
 }

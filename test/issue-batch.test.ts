@@ -72,9 +72,17 @@ describe("offline issue batch creation", () => {
         { issueBatchCreate: { success: true, issues } },
       ],
       async (requests) => {
-        await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(
-          /STU-1 requested 4, returned 5/,
-        );
+        await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toMatchObject({
+          type: "EstimateAdjustmentError",
+          details: {
+            applied: true,
+            adjustments: [{ identifier: "STU-1", requested: 4, returned: 5 }],
+            issues: [
+              { key: "export", identifier: "STU-1" },
+              { key: "second", identifier: "STU-2" },
+            ],
+          },
+        });
         expect(requests).toHaveLength(5);
       },
     );
@@ -133,7 +141,7 @@ describe("offline issue batch creation", () => {
     expect(formatIssueBatch(data)).toContain("studio/STU");
     const result = [
       { id: child?.id, estimate: 0, identifier: "STU-2", title: "Test export", url: "url2" },
-      { id: parent?.id, identifier: "STU-1", title: issue.title, url: "url1" },
+      { id: parent?.id, estimate: null, identifier: "STU-1", title: issue.title, url: "url1" },
     ];
     await withMockGraphql(
       [

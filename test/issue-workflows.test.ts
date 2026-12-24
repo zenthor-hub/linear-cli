@@ -859,11 +859,21 @@ describe("offline issue workflow execution", () => {
           createIssue({ team: "STU", title: "Test", estimate: "4", apply: true }),
         ).rejects.toMatchObject({
           type: "EstimateAdjustmentError",
-          details: [{ identifier: "STU-123", requested: 4, returned: 5 }],
+          details: {
+            applied: true,
+            adjustments: [{ identifier: "STU-123", requested: 4, returned: 5 }],
+            issues: [{ id: issue.id, identifier: issue.identifier, url: issue.url }],
+          },
         });
       },
     );
-    for (const result of [issue, { ...issue, id: "other" }, { ...issue, estimate: undefined }]) {
+    for (const result of [
+      issue,
+      { ...issue, id: "other" },
+      { ...issue, estimate: undefined },
+      { ...issue, estimate: -1 },
+      { ...issue, estimate: 65 },
+    ]) {
       await withMockGraphql(
         [issueLookupResponse(), teamEstimates(), { issueUpdate: { success: true, issue: result } }],
         async () => {

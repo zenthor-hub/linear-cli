@@ -244,7 +244,7 @@ linear issue batch-update STU-1 STU-2 --assignee me --cycle next --plan ./update
 - Save the full envelope privately outside the checkout. Review profile, workspace, viewer, team, each UUID, `updatedAt`, before/after values and the exact write IDs. Add `--apply` to the second command only after approval. Keep the target order and patch unchanged.
 - Apply rechecks the full plan and skips unchanged rows. There is at most one write. Concurrent edits can race the final read. On a missing or uncertain response inspect every target before planning another write. Never retry blindly.
 
-- Single and batch creates and updates accept integer estimates from 0 to 64 when estimation is enabled. Zero requires team support. The CLI sends the exact number. If Linear returns a different estimate, the write succeeded and the CLI exits with `EstimateAdjustmentError` listing requested and returned values. Inspect the issues before making further changes.
+- Single and batch creates and updates accept integer estimates from 0 to 64 when estimation is enabled. Zero requires team support. The CLI sends the exact number. If Linear returns a different estimate, the write succeeded and the CLI exits with `EstimateAdjustmentError` listing requested and returned values. Do not retry. Inspect `error.details.adjustments` and `error.details.issues` in JSON for the differences and all written issues, including creation URLs and batch keys.
 
 Comment on an issue:
 

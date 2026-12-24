@@ -414,7 +414,7 @@ Combine `--assignee` (me, name, email or ID), `--cycle` (active, next, name, num
 
 Repeat the same arguments in the same order with `--plan` alone to recheck. Apply requires both flags and compares the full preview against a fresh read, including profile, workspace, viewer, UUIDs, timestamps and before/after values. A concurrent edit can still occur between the read and write because the mutation has no per-issue version condition. The CLI never splits or retries the write. If the result is uncertain, inspect each issue before considering a fresh preview.
 
-Single and batch creates and updates accept integer estimates from 0 to 64 when estimation is enabled. Zero requires team support. The CLI sends the exact number. If Linear returns a different estimate, the write succeeded and the CLI exits with `EstimateAdjustmentError` listing requested and returned values. Inspect the issues before making further changes.
+Single and batch creates and updates accept integer estimates from 0 to 64 when estimation is enabled. Zero requires team support. The CLI sends the exact number. If Linear returns a different estimate, the write succeeded and the CLI exits with `EstimateAdjustmentError` listing requested and returned values. Do not retry. Inspect `error.details.adjustments` and `error.details.issues` in JSON for the differences and all written issues, including creation URLs and batch keys.
 
 ## Releasing
 

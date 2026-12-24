@@ -182,6 +182,7 @@ describe("reviewed batch updates", () => {
       { ...two, estimate: 4 },
       { ...two, priority: 3 },
       { ...two, estimate: undefined },
+      { ...two, estimate: 4.5 },
     ]) {
       await withMockGraphql(
         [snapshot(), settings, { issueBatchUpdate: { success: true, issues: [other, adjusted] } }],

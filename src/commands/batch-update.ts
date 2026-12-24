@@ -6,7 +6,7 @@ import { CliError, ConfigError } from "../errors.ts";
 import { executeGraphql, type ExecuteOptions } from "../graphql/client.ts";
 import { BATCH_UPDATE_TARGETS, ISSUE_BATCH_UPDATE } from "../graphql/documents.ts";
 import { successEnvelope } from "../output/format.ts";
-import { checkEstimates, estimateSettings } from "./estimates.ts";
+import { checkEstimates, estimateSettings, estimateValue } from "./estimates.ts";
 import {
   ISSUE_IDENTIFIER,
   parseDueDate,
@@ -37,7 +37,7 @@ const issueSchema = z.object({
   trashed: z.literal(false).nullable(),
   priority: z.int().min(0).max(4),
   dueDate: z.iso.date().nullable(),
-  estimate: z.number().nullable(),
+  estimate: estimateValue.nullable(),
   assignee: z.object({ id: key }).nullable(),
   cycle: z.object({ id: key }).nullable(),
 });
