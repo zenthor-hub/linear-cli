@@ -6,6 +6,11 @@ import {
   listHistory,
   listThreads,
 } from "../commands/issue-activity.ts";
+import {
+  editComment,
+  formatCommentEdit,
+  type EditOptions,
+} from "../commands/issue-comment-edit.ts";
 import { linkIssue } from "../commands/issue-links.ts";
 import { setThreadResolution } from "../commands/issue-threads.ts";
 import { getIssueTarget } from "../commands/issues.ts";
@@ -51,6 +56,25 @@ export function addIssueActivity(issue: Command) {
         g,
         () => listThreads(ref, { ...opts, debug: g.debug }),
         formatThreads,
+      );
+    });
+
+  issue
+    .command("edit-comment")
+    .description("Preview or apply an edit to your own issue comment")
+    .argument("<issue>")
+    .argument("<comment-id>")
+    .option("--body <markdown>", "replacement Markdown")
+    .option("--body-file <path>", "replacement Markdown file or - for stdin")
+    .option("--review <hash>", "review hash from the dry run")
+    .option("--apply", "apply the reviewed edit")
+    .action(async function (this: Command, ref: string, id: string, opts: EditOptions) {
+      const g = globals(this);
+      await run(
+        "issue.edit-comment",
+        g,
+        () => editComment(ref, id, { ...opts, debug: g.debug }),
+        formatCommentEdit,
       );
     });
 
