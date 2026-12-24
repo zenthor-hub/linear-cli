@@ -6,6 +6,7 @@ import { CliError, ConfigError } from "../errors.ts";
 import { executeGraphql, type ExecuteOptions } from "../graphql/client.ts";
 import { BATCH_UPDATE_TARGETS, ISSUE_BATCH_UPDATE } from "../graphql/documents.ts";
 import { successEnvelope } from "../output/format.ts";
+import { resolveBatchLabels } from "./batch-labels.ts";
 import { checkEstimates, estimateSettings, estimateValue } from "./estimates.ts";
 import {
   ISSUE_IDENTIFIER,
@@ -17,6 +18,8 @@ import {
 import { credentialOptions, parsePriority, readTextInput, singleMatch } from "./shared.ts";
 
 export interface BatchUpdateOptions {
+  addLabel?: string[];
+  removeLabel?: string[];
   priority?: string;
   dueDate?: string;
   estimate?: string;
@@ -31,6 +34,10 @@ const key = z.string().trim().min(1);
 const issueSchema = z.object({
   id: z.guid().toLowerCase(),
   identifier: key,
+  labelIds: z
+    .array(key)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .transform((ids) => ids.sort()),
   team: z.object({ id: key, key }),
   updatedAt: z.iso.datetime({ offset: true }),
   archivedAt: z.null(),
@@ -62,9 +69,13 @@ function sharedPatch(options: BatchUpdateOptions) {
     dueDate === undefined &&
     estimate === undefined &&
     options.assignee === undefined &&
+    !options.addLabel?.length &&
+    !options.removeLabel?.length &&
     options.cycle === undefined
   ) {
-    throw new ConfigError("Provide --priority, --due-date, --estimate, --assignee or --cycle.");
+    throw new ConfigError(
+      "Provide --priority, --due-date, --estimate, --assignee, --cycle, --add-label or --remove-label.",
+    );
   }
   if (dueDate && !z.iso.date().safeParse(dueDate).success)
     throw new ConfigError("Invalid due date.");
@@ -95,8 +106,16 @@ async function readPlan(path: string): Promise<unknown> {
   }
 }
 
-function values({ priority, dueDate, estimate, assignee, cycle }: z.infer<typeof issueSchema>) {
+function values({
+  labelIds,
+  priority,
+  dueDate,
+  estimate,
+  assignee,
+  cycle,
+}: z.infer<typeof issueSchema>) {
   return {
+    labelIds,
     priority,
     dueDate,
     estimate,
@@ -163,7 +182,13 @@ export async function batchUpdateIssues(refs: string[], options: BatchUpdateOpti
   if (!team || issues.nodes.some((node) => !isDeepStrictEqual(node.team, team)))
     throw new ConfigError("Batch updates require one team.");
   const { fields, references } = await resolveReferences(options, team, viewer.id, credentials);
-  const input = { ...patch, ...fields };
+  const labels = await resolveBatchLabels(
+    options.addLabel,
+    options.removeLabel,
+    team.id,
+    credentials,
+  );
+  const input = { ...patch, ...fields, ...labels?.input };
   const seen = new Set<string>();
   const rows = refs.map((ref) => {
     const issue = singleMatch(
@@ -176,7 +201,12 @@ export async function batchUpdateIssues(refs: string[], options: BatchUpdateOpti
     if (seen.has(issue.id)) throw new ConfigError(`Duplicate issue: ${ref}`);
     seen.add(issue.id);
     const before = values(issue);
-    const after = { ...before, ...input };
+    const after = {
+      ...before,
+      ...patch,
+      ...fields,
+      labelIds: labels ? labels.after(issue.labelIds, issue.identifier) : issue.labelIds,
+    };
     return {
       ref,
       id: issue.id,
@@ -197,6 +227,7 @@ export async function batchUpdateIssues(refs: string[], options: BatchUpdateOpti
     viewerId: viewer.id,
     team,
     ...references,
+    ...(labels && { labels: labels.references }),
     ...(await estimateSettings(team.id, ids.length ? [input] : [], credentials)),
     rows,
     ids,

@@ -288,6 +288,7 @@ linear issue batch-update STU-1 STU-2 --assignee me --cycle next --plan ./update
 ```
 
 - Combine `--assignee` (me, name, email or ID), `--cycle` (active, next, name, number or ID on this team), `--priority`, `--due-date YYYY-MM-DD` and `--estimate`. Review a separate plan per owner and refresh it if a match changes or the cycle rolls over. Use `none` to clear. Search results never expand automatically.
+- Repeat `--add-label` and `--remove-label` for incremental edits, e.g. `--add-label release-ready --remove-label blocked`. Use team or workspace label IDs for ambiguous names. Review `data.labels` and each row’s full before and after `labelIds`. Never specify a group parent. Multi-select siblings are allowed. Remove a conflicting single-select sibling in a separate reviewed batch before adding its replacement.
 - Save the full envelope privately outside the checkout. Review profile, workspace, viewer, team, each UUID, `updatedAt`, before/after values and the exact write IDs. Add `--apply` to the second command only after approval. Keep the target order and patch unchanged.
 - Apply rechecks the full plan and skips unchanged rows. There is at most one write. Concurrent edits can race the final read. On a missing or uncertain response inspect every target before planning another write. Never retry blindly.
 

@@ -378,6 +378,8 @@ issue
   .option("--estimate <points>", "integer 0–64 or none to clear")
   .option("--assignee <user>", "me, name, email, ID or none to clear")
   .option("--cycle <cycle>", "active, next, name, number, ID or none to clear")
+  .option("--add-label <label>", "add label by name/ID (repeatable)", collect, [])
+  .option("--remove-label <label>", "remove label by name/ID (repeatable)", collect, [])
   .option("--plan <file>", "complete reviewed JSON dry run to recheck or apply")
   .option("--apply", "apply the reviewed changes")
   .action(async function (this: Command, refs: string[], opts: BatchUpdateOptions) {
