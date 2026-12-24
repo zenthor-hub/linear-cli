@@ -25,13 +25,20 @@ type Result = { id: string; url: string } & (
 );
 type Options = { limit?: number; after?: string; debug?: boolean };
 
+function pageOptions(options: Options) {
+  const limit = parsePositiveLimit(options.limit) ?? 50;
+  if (options.after !== undefined && !options.after.trim())
+    throw new ConfigError("--after cannot be empty.");
+  return { limit, after: options.after };
+}
+
+type PageOptions = { limit: number; after?: string };
+
 async function collectPages<T>(
-  options: Options,
+  { limit, after: cursor }: PageOptions,
   read: (first: number, after: string | null) => Promise<Connection<T>>,
 ): Promise<Connection<T>> {
-  const limit = parsePositiveLimit(options.limit) ?? 50;
-  let after = options.after ?? null;
-  if (after !== null && !after.trim()) throw new ConfigError("--after cannot be empty.");
+  let after = cursor ?? null;
   const seen = new Set([after]);
   const nodes: T[] = [];
   for (let page = 0; page < 1000; page++) {
@@ -40,6 +47,8 @@ async function collectPages<T>(
     if (batch.nodes.length > first) throw new ConfigError("View page exceeded requested size.");
     nodes.push(...batch.nodes);
     const { pageInfo } = batch;
+    if (typeof pageInfo?.hasNextPage !== "boolean")
+      throw new ConfigError("Invalid view pagination metadata.");
     if (!pageInfo.hasNextPage) return { nodes, pageInfo };
     after = pageInfo.endCursor;
     if (!after?.trim() || seen.has(after)) throw new ConfigError("Invalid view pagination cursor.");
@@ -49,7 +58,7 @@ async function collectPages<T>(
   throw new ConfigError("View pagination limit reached. Use a smaller --limit.");
 }
 
-function discover(credentials: ExecuteOptions, options: Options, name?: string) {
+function discover(credentials: ExecuteOptions, options: PageOptions, name?: string) {
   const filter = name === undefined ? undefined : { name: { eq: name } };
   return collectPages<View>(options, async (first, after) => {
     const data = await executeGraphql<{ customViews: Connection<View> }>(
@@ -62,7 +71,8 @@ function discover(credentials: ExecuteOptions, options: Options, name?: string) 
 }
 
 export async function listViews(options: Options = {}) {
-  return discover(await credentialOptions(options.debug), options);
+  const page = pageOptions(options);
+  return discover(await credentialOptions(options.debug), page);
 }
 
 async function resolveView(ref: string, credentials: ExecuteOptions) {
@@ -91,6 +101,7 @@ export async function getView(ref: string, debug?: boolean) {
 }
 
 export async function viewResults(kind: "issues" | "projects", ref: string, options: Options = {}) {
+  const page = pageOptions(options);
   const credentials = await credentialOptions(options.debug);
   const view = await resolveView(ref, credentials);
   const expected = kind === "issues" ? "Issue" : "Project";
@@ -98,7 +109,7 @@ export async function viewResults(kind: "issues" | "projects", ref: string, opti
   if (view.modelName !== expected)
     throw new ConfigError(`View targets ${view.modelName}. Expected ${expected}.`);
   type Page = Pick<View, "id" | "modelName"> & Record<typeof kind, Connection<Result>>;
-  return collectPages<Result>(options, async (first, after) => {
+  return collectPages<Result>(page, async (first, after) => {
     const { customView } = await executeGraphql<{ customView: Page | null }>(
       query,
       { id: view.id, first, after },

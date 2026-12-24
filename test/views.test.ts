@@ -47,6 +47,19 @@ describe("saved views", () => {
       },
     );
   });
+  test("exact names require a confirmed end to the search", async () => {
+    const customViews = { nodes: [view], pageInfo: { endCursor: "next" } };
+    await withMockGraphql([{ customViews }], async () => {
+      await expect(getView(view.name)).rejects.toThrow("pagination metadata");
+    });
+  });
+  test("invalid paging options fail before view lookup", async () => {
+    await withMockGraphql([], async (requests) => {
+      await expect(viewResults("issues", id, { limit: 0 })).rejects.toThrow("--limit");
+      await expect(viewResults("projects", id, { after: " " })).rejects.toThrow("--after");
+      expect(requests).toHaveLength(0);
+    });
+  });
   test("missing views cannot appear as empty results", async () => {
     await withMockGraphql([{ customViews: page([]) }, { customView: null }], async () => {
       await expect(getView("Missing")).rejects.toThrow("not found");
