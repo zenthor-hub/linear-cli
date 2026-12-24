@@ -45,11 +45,15 @@ function notificationNode(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function notificationsResponse(nodes = [notificationNode()], hasNextPage = false) {
+function notificationsResponse(
+  nodes = [notificationNode()],
+  hasNextPage = false,
+  cursor = "cursor-1",
+) {
   return {
     notifications: {
       nodes,
-      pageInfo: { hasNextPage, endCursor: hasNextPage ? "cursor-1" : null },
+      pageInfo: { hasNextPage, endCursor: hasNextPage ? cursor : null },
     },
   };
 }
@@ -219,11 +223,12 @@ describe("offline notification workflow execution", () => {
       notificationsResponse(
         [notificationNode({ id: `r${index}`, readAt: "2026-07-02T00:00:00.000Z" })],
         true,
+        `cursor-${index}`,
       ),
     );
     await withMockGraphql(pages, async () => {
-      await expect(listNotifications({ unread: true, limit: 5 })).rejects.toBeInstanceOf(
-        ConfigError,
+      await expect(listNotifications({ unread: true, limit: 5 })).rejects.toThrow(
+        /100-page cap having collected 0 of the requested 5/,
       );
     });
   });
