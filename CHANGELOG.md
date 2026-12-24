@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- Read, search, create, edit, archive and restore Linear Docs. Preview section edits as diffs and comment on documents.
+- Create team projects, set priorities and leads, list statuses, check progress and edit Markdown overviews.
+- Create and update project milestones, assign issues to them and filter issues by milestone.
+- Look up issues by Git branch or Linear URL, see previous identifiers and list linked GitHub pull requests.
+- Search across teams by workflow type, priority, label, cycle, parent, due date and update time. See open blockers and the issues each result blocks.
+- Create up to 50 issues in one transaction with `issue batch-create`. Review the saved plan before applying it and reuse it to check the outcome after an interruption.
+
+### Changed
+
+- Issue search keeps the JSON results in `data` and adds `pageInfo` for cursor pagination. Labels and children report when more results are available.
+- Schema checks validate CLI operations against a pinned revision of Linear's GraphQL schema.
+
 ## [0.1.3] - 2026-10-19
 
 ### Added
@@ -64,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release: issue workflows (including project assignment and parent issues), OAuth login, admin commands, and a raw GraphQL escape hatch.
 - Agent skills, trust and contribution docs, and an npm publish workflow with provenance.
 
+[0.2.0]: https://github.com/zenthor-hub/linear-cli/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/zenthor-hub/linear-cli/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/zenthor-hub/linear-cli/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/zenthor-hub/linear-cli/compare/v0.1.0...v0.1.1
