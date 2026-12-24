@@ -3,6 +3,7 @@ import { Command } from "commander";
 
 import { addAuthCommands } from "./cli/auth.ts";
 import { addDocCommands } from "./cli/docs.ts";
+import { addInitiativeCommands } from "./cli/initiatives.ts";
 import { addIssueActivity } from "./cli/issue-activity.ts";
 import { addMilestoneCommands } from "./cli/milestones.ts";
 import { addNotificationCommands } from "./cli/notifications.ts";
@@ -900,5 +901,6 @@ cycle
 addNotificationCommands(program);
 addDocCommands(program);
 addViewCommands(program);
+addInitiativeCommands(program);
 
 await program.parseAsync(process.argv);

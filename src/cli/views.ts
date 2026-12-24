@@ -1,35 +1,9 @@
 import type { Command } from "commander";
 
 import { getView, listViews, viewResults } from "../commands/views.ts";
-import type { Connection } from "../graphql/paginate.ts";
-import { renderTable, successEnvelope } from "../output/format.ts";
+import { renderTable } from "../output/format.ts";
+import { paged, showPage } from "./paged.ts";
 import { globals, run } from "./shared.ts";
-
-function paged(command: Command) {
-  return command
-    .option("--limit <n>", "maximum rows (default 50)", Number)
-    .option("--after <cursor>", "continue after pageInfo.endCursor");
-}
-
-function showPage<T>(
-  command: Command,
-  operation: string,
-  read: (debug?: boolean) => Promise<Connection<T>>,
-  columns: string[],
-  row: (node: T) => Record<string, unknown>,
-) {
-  const g = globals(command);
-  return run(
-    operation,
-    g,
-    () => read(g.debug),
-    ({ nodes, pageInfo }) => {
-      const more = pageInfo.hasNextPage ? `\nContinue with --after ${pageInfo.endCursor}` : "";
-      return renderTable(nodes.map(row), columns) + more;
-    },
-    (op, { nodes, pageInfo }) => ({ ...successEnvelope(op, nodes), pageInfo }),
-  );
-}
 
 type Options = { limit?: number; after?: string };
 type View = Awaited<ReturnType<typeof getView>>;

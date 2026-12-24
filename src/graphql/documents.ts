@@ -1382,17 +1382,61 @@ export const VIEW_PROJECTS_QUERY = /* GraphQL */ `
   }
 `;
 
+const LISTED_PROJECT_FIELDS = /* GraphQL */ `
+  ${PROJECT_REFERENCE_FIELDS}
+  health
+  healthUpdatedAt
+  startDate
+  startDateResolution
+  targetDate
+  targetDateResolution
+`;
+
+const INITIATIVE_FIELDS = /* GraphQL */ `
+  id
+  name
+  status
+  owner { id name }
+  priority
+  health
+  healthUpdatedAt
+  targetDate
+  targetDateResolution
+  url
+`;
+
+export const INITIATIVE_LIST_QUERY = /* GraphQL */ `
+  query InitiativeList($first: Int!, $after: String, $filter: InitiativeFilter) {
+    initiatives(first: $first, after: $after, filter: $filter) {
+      nodes { ${INITIATIVE_FIELDS} }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`;
+
+export const INITIATIVE_GET_QUERY = /* GraphQL */ `
+  query InitiativeGet($id: String!) {
+    initiative(id: $id) { ${INITIATIVE_FIELDS} }
+  }
+`;
+
+export const INITIATIVE_PROJECTS_QUERY = /* GraphQL */ `
+  query InitiativeProjects($id: String!, $first: Int!, $after: String, $includeSubInitiatives: Boolean!) {
+    initiative(id: $id) {
+      id
+      projects(first: $first, after: $after, includeSubInitiatives: $includeSubInitiatives) {
+        nodes { ${LISTED_PROJECT_FIELDS} }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+`;
+
 export const PROJECT_LIST_QUERY = /* GraphQL */ `
   query ProjectList($first: Int!, $after: String, $filter: ProjectFilter, $includeArchived: Boolean) {
     projects(first: $first, after: $after, filter: $filter, includeArchived: $includeArchived) {
       nodes {
-        ${PROJECT_REFERENCE_FIELDS}
-        health
-        healthUpdatedAt
-        startDate
-        startDateResolution
-        targetDate
-        targetDateResolution
+        ${LISTED_PROJECT_FIELDS}
       }
       pageInfo { hasNextPage endCursor }
     }
