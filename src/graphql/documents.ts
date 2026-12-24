@@ -1635,6 +1635,65 @@ export interface CyclesResult {
   };
 }
 
+const CYCLE_DETAILS = /* GraphQL */ `
+  ${CYCLE_FIELDS}
+  description
+  progress
+`;
+
+export const CYCLE_GET_QUERY = /* GraphQL */ `
+  query CycleGet($id: String!) {
+    cycle(id: $id) { ${CYCLE_DETAILS} }
+  }
+`;
+
+export const CYCLE_REPORT_QUERY = /* GraphQL */ `
+  query CycleReport($id: String!) {
+    cycle(id: $id) {
+      ${CYCLE_DETAILS}
+      scopeHistory
+      completedScopeHistory
+      inProgressScopeHistory
+      issueCountHistory
+      completedIssueCountHistory
+    }
+  }
+`;
+
+export const CYCLE_UNFINISHED_QUERY = /* GraphQL */ `
+  query CycleUnfinished($id: String!, $first: Int!, $after: String) {
+    cycle(id: $id) {
+      id
+      team {
+        id
+      }
+      completedAt
+      uncompletedIssuesUponClose(first: $first, after: $after, includeArchived: true) {
+        nodes {
+          id
+          identifier
+          title
+          url
+          archivedAt
+          state {
+            id
+            name
+            type
+          }
+          cycle {
+            id
+            number
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+
 export const ISSUE_LABELS_QUERY = /* GraphQL */ `
   query IssueLabels($after: String, $filter: IssueLabelFilter) {
     issueLabels(first: 250, after: $after, filter: $filter) {

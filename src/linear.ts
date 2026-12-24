@@ -19,6 +19,14 @@ import {
   formatBatchUpdate,
   type BatchUpdateOptions,
 } from "./commands/batch-update.ts";
+import {
+  getCycle,
+  reportCycle,
+  unfinishedIssues,
+  formatCycle,
+  formatCycleReport,
+  formatUnfinished,
+} from "./commands/cycle-report.ts";
 import { formatCyclesList, listCycles } from "./commands/cycles.ts";
 import {
   formatIssueAttachments,
@@ -785,9 +793,9 @@ project
     );
   });
 
-program
-  .command("cycle")
-  .description("Cycle discovery")
+const cycle = program.command("cycle").description("Cycle discovery and reporting");
+
+cycle
   .command("list")
   .description("List cycles for a team")
   .requiredOption("--team <team>", "team key, name, or ID")
@@ -824,6 +832,54 @@ program
         const { rows, columns } = formatCyclesList(data);
         return renderTable(rows, columns);
       },
+    );
+  });
+
+cycle
+  .command("get <ref>")
+  .description("Show cycle details and current weighted progress")
+  .requiredOption("--team <team>", "team key, name, or ID")
+  .action(async function (this: Command, ref: string, opts: { team: string }) {
+    const g = globals(this);
+    await run("cycle.get", g, () => getCycle(ref, { ...opts, debug: g.debug }), formatCycle);
+  });
+
+cycle
+  .command("report <ref>")
+  .description("Show daily cycle point and issue histories")
+  .requiredOption("--team <team>", "team key, name, or ID")
+  .action(async function (this: Command, ref: string, opts: { team: string }) {
+    const g = globals(this);
+    await run(
+      "cycle.report",
+      g,
+      () => reportCycle(ref, { ...opts, debug: g.debug }),
+      formatCycleReport,
+    );
+  });
+
+cycle
+  .command("unfinished <ref>")
+  .description("List current details of issues unfinished at cycle close")
+  .requiredOption("--team <team>", "team key, name, or ID")
+  .option("--limit <n>", "max issues to return (default 50)", Number)
+  .option("--after <cursor>", "continue the same cycle after pageInfo.endCursor")
+  .action(async function (
+    this: Command,
+    ref: string,
+    opts: { team: string; limit?: number; after?: string },
+  ) {
+    const g = globals(this);
+    await run(
+      "cycle.unfinished",
+      g,
+      () => unfinishedIssues(ref, { ...opts, debug: g.debug }),
+      formatUnfinished,
+      (operation, { nodes, pageInfo, cycle }) => ({
+        ...successEnvelope(operation, nodes),
+        pageInfo,
+        cycle,
+      }),
     );
   });
 
