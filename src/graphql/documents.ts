@@ -517,6 +517,38 @@ export interface IssueBatchCreateResult {
   };
 }
 
+const BATCH_UPDATE_FIELDS = /* GraphQL */ `
+  id
+  identifier
+  updatedAt
+  archivedAt
+  trashed
+  team { id key }
+  priority
+  dueDate
+  estimate
+`;
+
+export const BATCH_UPDATE_TARGETS = /* GraphQL */ `
+  query BatchUpdateTargets($targets: [IssueFilter!]!) {
+    viewer { id }
+    organization { id urlKey }
+    issues(first: 50, filter: { or: $targets }) {
+      pageInfo { hasNextPage }
+      nodes { ${BATCH_UPDATE_FIELDS} }
+    }
+  }
+`;
+
+export const ISSUE_BATCH_UPDATE = /* GraphQL */ `
+  mutation IssueBatchUpdate($ids: [UUID!]!, $input: IssueUpdateInput!) {
+    issueBatchUpdate(ids: $ids, input: $input) {
+      success
+      issues { ${BATCH_UPDATE_FIELDS} }
+    }
+  }
+`;
+
 export const ISSUE_CREATE = /* GraphQL */ `
   mutation IssueCreate($input: IssueCreateInput!) {
     issueCreate(input: $input) {

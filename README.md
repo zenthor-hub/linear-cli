@@ -380,6 +380,20 @@ Review the profile, workspace, user, team, generated UUIDs and exact input in `d
 
 If the response is lost, recheck with the same `--file` and `--plan` without `--apply`. The CLI checks saved IDs before resolving names or the active cycle again. Inspect any existing issues before retrying. Keep the original plan because a fresh preview generates new UUIDs and can duplicate an earlier batch. Use `data.result` to match local keys to created identifiers and URLs.
 
+### Update issues together
+
+Use a private directory outside the checkout for the complete preview. Specify 1–50 unique current issue identifiers or UUIDs on one team. There is no search expansion.
+
+```bash
+linear --profile work issue batch-update STU-1 STU-2 --priority high --json > update.json
+# Review the identity, team, each row and the exact IDs and input before approving.
+linear --profile work issue batch-update STU-1 STU-2 --priority high --plan update.json --apply --json
+```
+
+Combine `--priority`, `--due-date` (YYYY-MM-DD) and `--estimate` (non-negative integer) for one shared patch. Use `none` to clear a field. The plan includes unchanged rows for review. Only changed IDs enter the single `issueBatchUpdate` request. An all-unchanged batch returns `applied: false`.
+
+Repeat the same arguments in the same order with `--plan` alone to recheck. Apply requires both flags and compares the full preview against a fresh read, including profile, workspace, viewer, UUIDs, timestamps and before/after values. A concurrent edit can still occur between the read and write because the mutation has no per-issue version condition. The CLI never splits or retries the write. If the result is uncertain, inspect each issue before considering a fresh preview.
+
 ## Releasing
 
 Maintainers publish from annotated version tags. The tag must match `package.json` version.

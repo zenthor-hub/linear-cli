@@ -213,6 +213,17 @@ linear issue batch-create --file ./tickets.json --plan ./plan.json --json
 - Review the full dry-run envelope, including profile, workspace, team and resolved input. Only after explicit approval add `--apply` to the second command. Store the files outside the checkout and preserve the original plan until the outcome is known.
 - If an apply is interrupted, repeat the second command without `--apply` and check for existing UUIDs. A new preview creates fresh IDs. The batch includes parent links only. Add blocking relations separately.
 
+Update 1–50 explicit, unique issue identifiers or UUIDs on one team with one shared patch:
+
+```bash
+linear issue batch-update STU-1 STU-2 --priority high --json > ./update.json
+linear issue batch-update STU-1 STU-2 --priority high --plan ./update.json --json
+```
+
+- Use any combination of `--priority`, `--due-date YYYY-MM-DD` and `--estimate` (non-negative integer). Use `none` to clear. Search results never expand automatically.
+- Save the full envelope privately outside the checkout. Review profile, workspace, viewer, team, each UUID, `updatedAt`, before/after values and the exact write IDs. Add `--apply` to the second command only after approval. Keep the target order and patch unchanged.
+- Apply rechecks the full plan and skips unchanged rows. There is at most one write. Concurrent edits can race the final read. On a missing or uncertain response inspect every target before planning another write. Never retry blindly.
+
 Comment on an issue:
 
 ```bash

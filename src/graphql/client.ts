@@ -14,6 +14,8 @@ export interface ExecuteOptions {
   debug?: boolean;
   /** Max retries for rate-limit / transient server errors. Default 3. */
   maxRetries?: number;
+  /** Keep reviewed reads and writes bound to the exact same credential. */
+  refreshOnUnauthorized?: boolean;
 }
 
 /**
@@ -77,6 +79,7 @@ export async function executeGraphql<T>(
 
   if (
     response.status === 401 &&
+    options.refreshOnUnauthorized !== false &&
     (credential.source === "store" || credential.source === "clientCredentials")
   ) {
     if (options.debug) {

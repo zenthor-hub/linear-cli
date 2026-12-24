@@ -12,6 +12,11 @@ import {
   formatIssueBatch,
   type IssueBatchOptions,
 } from "./commands/batch-create.ts";
+import {
+  batchUpdateIssues,
+  formatBatchUpdate,
+  type BatchUpdateOptions,
+} from "./commands/batch-update.ts";
 import { formatCyclesList, listCycles } from "./commands/cycles.ts";
 import {
   formatIssueAttachments,
@@ -334,6 +339,25 @@ issue
       g,
       () => batchCreateIssues({ ...opts, debug: g.debug }),
       formatIssueBatch,
+    );
+  });
+
+issue
+  .command("batch-update")
+  .description("Update 1–50 explicit issues on one team (dry-run unless --plan and --apply)")
+  .argument("<issues...>", "issue identifiers or UUIDs")
+  .option("--priority <priority>", "none, urgent, high, normal, low, or 0-4")
+  .option("--due-date <date>", "YYYY-MM-DD or none to clear")
+  .option("--estimate <points>", "non-negative integer or none to clear")
+  .option("--plan <file>", "complete reviewed JSON dry run to recheck or apply")
+  .option("--apply", "apply the reviewed changes")
+  .action(async function (this: Command, refs: string[], opts: BatchUpdateOptions) {
+    const g = globals(this);
+    await run(
+      "issue.batch-update",
+      g,
+      () => batchUpdateIssues(refs, { ...opts, debug: g.debug }),
+      formatBatchUpdate,
     );
   });
 
