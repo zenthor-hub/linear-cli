@@ -378,7 +378,7 @@ linear --profile work issue batch-create --file tickets.json --plan plan.json --
 
 Review the profile, workspace, user, team, generated UUIDs and exact input in `data`. The plan contains issue text. Keep it private. Apply re-resolves the specification and refuses changed inputs or previously used UUIDs. One batch uses one transaction and never splits into smaller writes. Blocking links are separate operations.
 
-If the response is lost, recheck with the same `--file` and `--plan` without `--apply`. Inspect any existing issues before retrying. Keep the original plan because a fresh preview generates new UUIDs and can duplicate an earlier batch. Use `data.result` to match local keys to created identifiers and URLs.
+If the response is lost, recheck with the same `--file` and `--plan` without `--apply`. The CLI checks saved IDs before resolving names or the active cycle again. Inspect any existing issues before retrying. Keep the original plan because a fresh preview generates new UUIDs and can duplicate an earlier batch. Use `data.result` to match local keys to created identifiers and URLs.
 
 ## Releasing
 

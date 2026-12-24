@@ -53,6 +53,9 @@ const previewSchema = z.object({
   operation: z.literal("issue.batch-create"),
   data: z.looseObject({
     applied: z.literal(false),
+    profile: z.string().nullable(),
+    workspace: z.strictObject({ id: z.string(), urlKey: z.string() }),
+    viewerId: z.string(),
     mapping: z
       .array(z.strictObject({ key: ref, id: z.uuidv4().toLowerCase() }))
       .min(1)
@@ -107,12 +110,27 @@ async function resolveBatch(
   rows: BatchRow[],
   ids: Map<string, string>,
   credentials: ExecuteOptions,
+  preview: Awaited<ReturnType<typeof readPlan>> | undefined,
 ) {
   const { viewer, organization } = await executeGraphql<ViewerResult>(
     VIEWER_QUERY,
     {},
     credentials,
   );
+  const profile = credentials.credential.profile ?? null;
+  if (preview) {
+    if (
+      preview.profile !== profile ||
+      preview.workspace.id !== organization.id ||
+      preview.viewerId !== viewer.id
+    ) {
+      throw new ConfigError(
+        "Batch identity differs from the reviewed plan. Check the profile, workspace and user.",
+      );
+    }
+    // A previous attempt can have succeeded even if a cycle rolled over or a milestone was renamed.
+    await checkExisting([...ids.values()], credentials);
+  }
   const debug = credentials.debug;
   const scope = await resolveIssueCreateScope({
     team: batch.team,
@@ -147,7 +165,7 @@ async function resolveBatch(
   }
   return {
     applied: false,
-    profile: credentials.credential.profile ?? null,
+    profile,
     workspace: { id: organization.id, urlKey: organization.urlKey },
     viewerId: viewer.id,
     team: { id: scope.team.id, key: scope.team.key },
@@ -164,7 +182,7 @@ async function checkExisting(ids: string[], credentials: ExecuteOptions) {
   );
   if (issues.nodes.length) {
     throw new ConfigError(
-      `Plan IDs already exist: ${issues.nodes.map((issue) => issue.identifier).join(", ")}. No issues created. Inspect those issues before continuing.`,
+      `Plan IDs already exist: ${issues.nodes.map((issue) => issue.identifier).join(", ")}. No new write attempted. Inspect those issues before continuing.`,
     );
   }
 }
@@ -194,13 +212,12 @@ export async function batchCreateIssues(options: IssueBatchOptions) {
   }
 
   const credentials = await credentialOptions(options.debug);
-  const plan = await resolveBatch(spec.data, rows, ids, credentials);
+  const plan = await resolveBatch(spec.data, rows, ids, credentials, preview);
   if (preview && !isDeepStrictEqual(plan, preview)) {
     throw new ConfigError(
       "Batch differs from the reviewed plan. Check the profile, workspace and inputs.",
     );
   }
-  if (preview) await checkExisting([...ids.values()], credentials);
   if (!options.apply) return plan;
 
   const response = await executeGraphql<IssueBatchCreateResult>(

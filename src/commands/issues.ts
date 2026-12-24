@@ -676,6 +676,22 @@ export async function updateIssue(
   return { applied: true, issue, input, plannedChanges, result: result.issueUpdate.issue };
 }
 
+// Keep repeated row references local to this invocation. Applying a plan always
+// creates a fresh scope and resolves the references again.
+function cachedLookup<K extends string | string[] | undefined, T>(lookup: (ref: K) => Promise<T>) {
+  const values = new Map<string, Promise<T>>();
+  return (ref: K) => {
+    if (ref === undefined) return lookup(ref);
+    const key = JSON.stringify(ref);
+    let result = values.get(key);
+    if (!result) {
+      result = lookup(ref);
+      values.set(key, result);
+    }
+    return result;
+  };
+}
+
 export async function resolveIssueCreateScope(
   options: Pick<IssueCreateOptions, "team" | "project" | "cycle" | "debug">,
 ) {
@@ -684,7 +700,16 @@ export async function resolveIssueCreateScope(
     ? await resolveProject(options.project, team, options)
     : undefined;
   const cycle = await resolveCycleForTeam(options.cycle, team, options);
-  return { team, project, cycle, milestones: new Map<string, string>() };
+  return {
+    team,
+    project,
+    cycle,
+    state: cachedLookup((ref?: string) => resolveState(ref, team, options)),
+    assignee: cachedLookup((ref?: string) => resolveAssignee(ref, options)),
+    labels: cachedLookup((refs?: string[]) => resolveLabels(refs, team, options)),
+    parent: cachedLookup((ref?: string) => resolveParentForCreate(ref, options)),
+    milestone: cachedLookup((ref: string) => resolveMilestone(project?.id, ref, options)),
+  };
 }
 
 export async function buildIssueCreateInput(options: IssueCreateOptions) {
@@ -695,7 +720,7 @@ export async function buildScopedIssueCreateInput(
   options: Omit<IssueCreateOptions, "team" | "project" | "cycle">,
   scope: Awaited<ReturnType<typeof resolveIssueCreateScope>>,
 ) {
-  const { team, project, cycle, milestones } = scope;
+  const { team, project, cycle } = scope;
   if (options.milestone !== undefined && clearMilestone(options.milestone)) {
     throw new ConfigError("--milestone none is only valid for issue update or search.");
   }
@@ -704,13 +729,13 @@ export async function buildScopedIssueCreateInput(
     options.descriptionFile,
     "description",
   );
-  const state = await resolveState(options.state, team, options);
-  const assignee = await resolveAssignee(options.assignee, options);
-  const labels = await resolveLabels(options.label, team, options);
+  const state = await scope.state(options.state);
+  const assignee = await scope.assignee(options.assignee);
+  const labels = await scope.labels(options.label);
   const priority = parsePriority(options.priority);
   const dueDate = parseDueDate(options.dueDate);
   const estimate = parseEstimate(options.estimate);
-  const parent = await resolveParentForCreate(options.parent, options);
+  const parent = await scope.parent(options.parent);
 
   const input: Record<string, unknown> = { teamId: team.id, title: options.title };
   if (description !== undefined) input.description = description;
@@ -719,12 +744,7 @@ export async function buildScopedIssueCreateInput(
   if (labels) input.labelIds = labels.map((label) => label.id);
   if (project) input.projectId = project.id;
   if (options.milestone !== undefined) {
-    let id = milestones.get(options.milestone);
-    if (!id) {
-      id = (await resolveMilestone(project?.id, options.milestone, options)).id;
-      milestones.set(options.milestone, id);
-    }
-    input.projectMilestoneId = id;
+    input.projectMilestoneId = (await scope.milestone(options.milestone)).id;
   }
   if (cycle) input.cycleId = cycle.id;
   if (parent) input.parentId = parent.id;

@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { batchCreateIssues, formatIssueBatch } from "../src/commands/batch-create.ts";
 import { successEnvelope } from "../src/output/format.ts";
 import {
+  cyclesResponse,
+  labelsResponse,
+  statesResponse,
+  usersResponse,
   issueLookupResponse,
   projectsResponse,
   rawGraphqlBody,
@@ -98,9 +102,9 @@ describe("offline issue batch creation", () => {
     await withMockGraphql(
       [
         identity,
+        empty,
         teamsResponse(),
         projectsResponse(),
-        empty,
         { issueBatchCreate: { success: true, issues: result } },
       ],
       async (requests) => {
@@ -114,7 +118,7 @@ describe("offline issue batch creation", () => {
         });
         expect(formatIssueBatch(applied)).toContain("test: STU-2 url2");
         expect(requests.filter((r) => r.query.includes("mutation "))).toHaveLength(1);
-        expect(requests.at(-2)?.variables).toEqual({ ids: [parent?.id, child?.id] });
+        expect(requests[1]?.variables).toEqual({ ids: [parent?.id, child?.id] });
         expect(requests.at(-1)?.query).toContain("mutation IssueBatchCreate");
         expect(requests.at(-1)?.variables).toEqual({ input: data.input });
       },
@@ -159,10 +163,10 @@ describe("offline issue batch creation", () => {
     );
     expect(data.input.issues.map((row) => row.projectMilestoneId)).toEqual(["m1", "m1"]);
     await withMockGraphql(
-      [identity, teamsResponse(), projectsResponse(), milestones("m2")],
+      [identity, empty, teamsResponse(), projectsResponse(), milestones("m2")],
       async (requests) => {
         await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(/differs/);
-        expect(requests).toHaveLength(4);
+        expect(requests).toHaveLength(5);
       },
     );
   });
@@ -197,13 +201,14 @@ describe("offline issue batch creation", () => {
   test("refuses stale input, identity changes and untrusted extra fields in the saved plan", async () => {
     const data = await preview();
     await withMockGraphql(
-      [{ ...identity, organization: { ...identity.organization, id: "org-2" } }, teamsResponse()],
-      async () => {
+      [{ ...identity, organization: { ...identity.organization, id: "org-2" } }],
+      async (requests) => {
         await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(/differs/);
+        expect(requests).toHaveLength(1);
       },
     );
     await writeFile(file, JSON.stringify({ ...spec, issues: [{ ...issue, title: "Changed" }] }));
-    await withMockGraphql([identity, teamsResponse()], async () => {
+    await withMockGraphql([identity, empty, teamsResponse()], async () => {
       await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(/differs/);
     });
     await writeFile(file, JSON.stringify(spec));
@@ -211,25 +216,59 @@ describe("offline issue batch creation", () => {
       plan,
       JSON.stringify(successEnvelope("issue.batch-create", { ...data, extra: true })),
     );
-    await withMockGraphql([identity, teamsResponse()], async () => {
+    await withMockGraphql([identity, empty, teamsResponse()], async () => {
       await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(/differs/);
     });
+  });
+
+  test("recovery finds completed work before re-resolving a changed active cycle", async () => {
+    const data = await preview({ ...spec, cycle: "active" }, [cyclesResponse()]);
+    const existing = { issues: { nodes: [{ id: data.mapping[0]?.id, identifier: "STU-1" }] } };
+    await withMockGraphql([identity, existing], async (requests) => {
+      await expect(batchCreateIssues({ file, plan })).rejects.toThrow(/already exist: STU-1/);
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.query).toContain("BatchExistingIssues");
+    });
+    await withMockGraphql(
+      [identity, empty, teamsResponse(), cyclesResponse([{ id: "c2", isActive: true }])],
+      async () => {
+        await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(/differs/);
+      },
+    );
+  });
+
+  test("shares repeated row lookups within one preview", async () => {
+    const fields = { state: "Todo", labels: ["bug"], assignee: "Ada", parent: "STU-123" };
+    const data = await preview(
+      {
+        team: "STU",
+        issues: [
+          { ...issue, ...fields },
+          { key: "qa", title: "Test", ...fields },
+        ],
+      },
+      [teamsResponse(), statesResponse(), usersResponse(), labelsResponse(), issueLookupResponse()],
+    );
+    for (const row of data.input.issues) {
+      expect(row).toMatchObject({
+        stateId: "s1",
+        labelIds: ["l1"],
+        assigneeId: "u1",
+        parentId: "i1",
+      });
+    }
   });
 
   test("rechecks saved UUIDs, including archived issues, and refuses replay", async () => {
     const data = await preview();
     await withMockGraphql(
-      [
-        identity,
-        teamsResponse(),
-        { issues: { nodes: [{ id: data.mapping[0]?.id, identifier: "STU-1" }] } },
-      ],
+      [identity, { issues: { nodes: [{ id: data.mapping[0]?.id, identifier: "STU-1" }] } }],
       async (requests) => {
         await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(
           /already exist: STU-1/,
         );
         expect(requests.at(-1)?.query).toContain("includeArchived: true");
-        expect(requests).toHaveLength(3);
+        expect(requests).toHaveLength(2);
       },
     );
   });
@@ -242,7 +281,7 @@ describe("offline issue batch creation", () => {
       [{ issueBatchCreate: { success: true, issues: [] } }, /Incomplete/],
       [{ issueBatchCreate: null }, /Incomplete/],
     ] as const) {
-      await withMockGraphql([identity, teamsResponse(), empty, response], async (requests) => {
+      await withMockGraphql([identity, empty, teamsResponse(), response], async (requests) => {
         await expect(batchCreateIssues({ file, plan, apply: true })).rejects.toThrow(error);
         expect(requests).toHaveLength(4);
       });
