@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { searchIssues } from "../src/commands/issues.ts";
 import {
@@ -60,7 +60,7 @@ describe("offline project workflows", () => {
 
   test("project lists and reference resolution use lean queries with explicit archive policy", async () => {
     await withMockGraphql([projectsResponse(), projectsResponse()], async (requests) => {
-      const projects = await listProjects();
+      const { nodes: projects } = await listProjects();
       const project = await resolveProjectReference("Transcriptor", {
         includeArchived: true,
       });
@@ -72,8 +72,138 @@ describe("offline project workflows", () => {
       expect(requests[0]?.query).not.toContain("projectUpdates");
       expect(requests[0]?.variables.includeArchived).toBe(false);
       expect(requests[1]?.query).not.toContain("projectUpdates");
+      expect(requests[1]?.query).not.toContain("targetDateResolution");
       expect(requests[1]?.variables.includeArchived).toBe(true);
     });
+  });
+
+  test("project list combines server filters and resumes without changing the JSON data array", async () => {
+    const node = projectNode({ startDateResolution: "month", targetDateResolution: "quarter" });
+    const pageInfo = { hasNextPage: true, endCursor: "next" };
+    await withMockGraphql(
+      [
+        teamsResponse(),
+        { viewer: { id: "u1" } },
+        projectStatusesResponse(),
+        { projects: { nodes: [node], pageInfo } },
+      ],
+      async (requests) => {
+        const previous = process.argv;
+        const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+        try {
+          process.argv = [
+            "node",
+            "linear",
+            "project",
+            "list",
+            "--team",
+            "STU",
+            "--name",
+            "script",
+            "--lead",
+            "me",
+            "--status",
+            "started",
+            "--priority",
+            "none",
+            "--health",
+            "outdated",
+            "--violated-dependencies",
+            "--start-from",
+            "2026-01-01",
+            "--start-to",
+            "2026-02-01",
+            "--target-to",
+            "2026-03-31",
+            "--after",
+            "previous",
+            "--limit",
+            "1",
+            "--include-archived",
+            "--json",
+          ];
+          await import("../src/linear.ts");
+          expect(JSON.parse(String(stdout.mock.calls[0]?.[0]))).toEqual({
+            ok: true,
+            operation: "project.list",
+            data: [node],
+            pageInfo,
+          });
+          expect(requests[3]?.variables).toEqual({
+            first: 1,
+            after: "previous",
+            includeArchived: true,
+            filter: {
+              accessibleTeams: { some: { id: { eq: "t1" } } },
+              name: { containsIgnoreCase: "script" },
+              lead: { id: { eq: "u1" } },
+              status: { id: { eq: "ps1" } },
+              priority: { eq: 0 },
+              healthWithAge: { eq: "outdated" },
+              hasViolatedRelations: { eq: true },
+              startDate: { gte: "2026-01-01", lte: "2026-02-01" },
+              targetDate: { lte: "2026-03-31" },
+            },
+          });
+          expect(requests[3]?.query).toContain("targetDateResolution");
+          expect(requests[3]?.query).not.toContain("relations");
+        } finally {
+          process.argv = previous;
+          stdout.mockRestore();
+        }
+      },
+    );
+  });
+
+  test("project list follows short pages and preserves month and quarter precision", async () => {
+    const node = projectNode({ startDateResolution: "month", targetDateResolution: "quarter" });
+    await withMockGraphql(
+      [
+        { projects: { nodes: [node], pageInfo: { hasNextPage: true, endCursor: "one" } } },
+        projectsResponse([projectNode({ id: "p2" })]),
+      ],
+      async (requests) => {
+        const result = await listProjects({
+          limit: 2,
+          health: "noUpdate",
+          targetFrom: "2026-01-01",
+        });
+        expect(result.nodes.map((p) => p.id)).toEqual(["p1", "p2"]);
+        expect(result.pageInfo.hasNextPage).toBe(false);
+        expect(requests[1]?.variables).toMatchObject({
+          after: "one",
+          first: 1,
+          filter: { healthWithAge: { eq: "noUpdate" }, targetDate: { gte: "2026-01-01" } },
+        });
+        expect(formatProjectsList(result.nodes).rows[0]).toMatchObject({
+          start: "2026-01",
+          target: "2026 Q1",
+        });
+      },
+    );
+  });
+
+  test("invalid filters fail before lookup and repeated cursors fail even at the limit", async () => {
+    await withMockGraphql(
+      [
+        {
+          projects: { nodes: [projectNode()], pageInfo: { hasNextPage: true, endCursor: "same" } },
+        },
+      ],
+      async (requests) => {
+        for (const options of [
+          { health: "bad" },
+          { startFrom: "none" },
+          { targetTo: "2026-02-29" },
+          { targetFrom: "2026-04-01", targetTo: "2026-03-31" },
+          { after: " " },
+        ]) {
+          await expect(listProjects({ ...options, team: "STU" })).rejects.toThrow(ConfigError);
+        }
+        expect(requests).toHaveLength(0);
+        await expect(listProjects({ after: "same", limit: 1 })).rejects.toThrow(/cursor/);
+      },
+    );
   });
 
   test("createProject previews the resolved input and applies it only when requested", async () => {

@@ -1083,6 +1083,34 @@ const PROJECT_FIELDS = /* GraphQL */ `
   }
 `;
 
+type DateResolution = "month" | "quarter" | "halfYear" | "year" | null;
+
+export interface ListedProject extends ProjectReference {
+  health: ProjectUpdateHealth | null;
+  healthUpdatedAt: string | null;
+  startDate: string | null;
+  startDateResolution: DateResolution;
+  targetDate: string | null;
+  targetDateResolution: DateResolution;
+}
+
+export const PROJECT_LIST_QUERY = /* GraphQL */ `
+  query ProjectList($first: Int!, $after: String, $filter: ProjectFilter, $includeArchived: Boolean) {
+    projects(first: $first, after: $after, filter: $filter, includeArchived: $includeArchived) {
+      nodes {
+        ${PROJECT_REFERENCE_FIELDS}
+        health
+        healthUpdatedAt
+        startDate
+        startDateResolution
+        targetDate
+        targetDateResolution
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`;
+
 export const PROJECTS_QUERY = /* GraphQL */ `
   query Projects($after: String, $filter: ProjectFilter, $includeArchived: Boolean) {
     projects(first: 50, after: $after, filter: $filter, includeArchived: $includeArchived) {

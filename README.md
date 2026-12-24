@@ -125,6 +125,8 @@ linear issue relation list STU-123
 linear issue relation create STU-123 --type blocks --related STU-124
 linear project statuses --json
 linear project list --team STU
+linear project list --lead me --health outdated --limit 20 --json
+linear project list --violated-dependencies --target-to 2027-03-31 --json
 linear project get Transcriptor
 linear project create --team STU --name "Export" --description "Ship export" --status Planned --priority urgent --json
 linear project update Transcriptor --team STU --priority high --json

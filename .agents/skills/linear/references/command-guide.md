@@ -183,6 +183,20 @@ Use `project statuses [--include-archived]` for status IDs and types. Project li
 
 The full Markdown overview uses `--content` or `--content-file PATH|-` on create or update. Empty text is rejected. This field is separate from the short description and status updates. Review the entire replacement in `data.contentChange.diff` and the other changes in `data.input`. After approval, repeat the update with `--expect-updated-at <data.readUpdatedAt> --apply`. A conflict requires another read and preview. The CLI checks the timestamp and content again before writing, but the operation is not atomic.
 
+### Filter projects
+
+```bash
+linear project list --team STU --name export --lead me --status Planned --priority high --limit 20 --json
+linear project list --health outdated --target-from 2027-01-01 --target-to 2027-03-31 --json
+linear project list --violated-dependencies --json
+```
+
+Combine a case-insensitive partial name, lead (name, email, ID or `me`), status (name, type or ID) and priority. Use `--health` with `onTrack`, `atRisk`, `offTrack`, `outdated` or `noUpdate`. Linear accounts for update age when filtering. The returned `health` is the last reported value and can be stale.
+
+Use inclusive YYYY-MM-DD bounds with `--start-from`, `--start-to`, `--target-from` and `--target-to`. Read `startDateResolution` and `targetDateResolution` alongside the dates for broader periods such as months or quarters.
+
+JSON keeps projects in `data`. When `pageInfo.hasNextPage` is true, repeat the same filters and limit with `--after <pageInfo.endCursor>`.
+
 ### Project milestones
 
 ```bash

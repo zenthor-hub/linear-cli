@@ -5,8 +5,11 @@ import { executeGraphql } from "../graphql/client.ts";
 import {
   PROJECT_BY_ID_QUERY,
   PROJECT_CREATE,
+  PROJECT_LIST_QUERY,
   PROJECT_REFERENCE_BY_ID_QUERY,
   PROJECT_STATUSES_QUERY,
+  PROJECT_UPDATE_HEALTH_VALUES,
+  type ListedProject,
   PROJECT_UPDATE,
   PROJECT_UPDATE_CREATE,
   PROJECT_UPDATES_QUERY,
@@ -28,7 +31,7 @@ import {
   type ProjectReferencesResult,
   type ProjectsResult,
 } from "../graphql/documents.ts";
-import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
+import { fetchAllNodes, fetchNodes, type Connection } from "../graphql/paginate.ts";
 import { unifiedDiff } from "../output/diff.ts";
 import { parsePositiveLimit } from "./issues.ts";
 import { credentialOptions, parsePriority, readTextInput, singleMatch } from "./shared.ts";
@@ -121,9 +124,13 @@ export function parseProjectDate(
   if (value === undefined) return undefined;
   const normalized = value.trim().toLowerCase();
   if (["none", "null", "clear"].includes(normalized)) return null;
+  return validateDate(value, field, ", or none to clear");
+}
+
+function validateDate(value: string, field: string, hint = ""): string {
   const date = value.trim();
   if (!PROJECT_DATE_RE.test(date)) {
-    throw new ConfigError(`Project ${field} must be YYYY-MM-DD, or none to clear.`);
+    throw new ConfigError(`Project ${field} must be YYYY-MM-DD${hint}.`);
   }
   const [yearText, monthText, dayText] = date.split("-");
   const year = Number(yearText);
@@ -135,7 +142,7 @@ export function parseProjectDate(
     candidate.getUTCMonth() !== month - 1 ||
     candidate.getUTCDate() !== day
   ) {
-    throw new ConfigError(`Project ${field} must be a valid YYYY-MM-DD date, or none to clear.`);
+    throw new ConfigError(`Project ${field} must be a valid YYYY-MM-DD date${hint}.`);
   }
   return date;
 }
@@ -226,22 +233,88 @@ export async function resolveProjectReference(
   });
 }
 
-export async function listProjects(
-  options: ProjectCommandOptions = {},
-): Promise<ProjectReference[]> {
-  const limit = parsePositiveLimit(options.limit);
-  const team = options.team ? await resolveTeam(options.team, options) : undefined;
+export interface ProjectListOptions extends ProjectCommandOptions {
+  name?: string;
+  lead?: string;
+  status?: string;
+  health?: string;
+  priority?: string;
+  startFrom?: string;
+  startTo?: string;
+  targetFrom?: string;
+  targetTo?: string;
+  violatedDependencies?: boolean;
+  after?: string;
+}
 
-  return fetchNodes<ProjectReference, ProjectReferencesResult>(
-    PROJECTS_QUERY,
-    (data) => data.projects,
-    await credentialOptions(options.debug),
-    {
-      filter: projectFilter(team),
-      includeArchived: options.includeArchived ?? false,
-    },
-    { limit },
-  );
+function dateRange(field: string, from?: string, to?: string) {
+  const gte = from === undefined ? undefined : validateDate(from, field);
+  const lte = to === undefined ? undefined : validateDate(to, field);
+  if (gte && lte && gte > lte) throw new ConfigError(`Invalid ${field} date range.`);
+  return { gte, lte };
+}
+
+async function projectListFilter(options: ProjectListOptions) {
+  const filter: Record<string, unknown> = {};
+  if (options.name !== undefined) {
+    if (!options.name.trim()) throw new ConfigError("--name cannot be empty.");
+    filter.name = { containsIgnoreCase: options.name.trim() };
+  }
+  if (options.health !== undefined) {
+    const values = [...PROJECT_UPDATE_HEALTH_VALUES, "outdated", "noUpdate"];
+    if (!values.includes(options.health)) {
+      throw new ConfigError(`--health must be one of ${values.join(", ")}.`);
+    }
+    filter.healthWithAge = { eq: options.health };
+  }
+  const priority = parsePriority(options.priority);
+  if (priority !== undefined) filter.priority = { eq: priority };
+  if (options.startFrom !== undefined || options.startTo !== undefined) {
+    filter.startDate = dateRange("start", options.startFrom, options.startTo);
+  }
+  if (options.targetFrom !== undefined || options.targetTo !== undefined) {
+    filter.targetDate = dateRange("target", options.targetFrom, options.targetTo);
+  }
+  if (options.violatedDependencies) filter.hasViolatedRelations = { eq: true };
+  if (options.team) Object.assign(filter, projectFilter(await resolveTeam(options.team, options)));
+  if (options.lead !== undefined) {
+    const lead = await resolveUser(options.lead, { debug: options.debug });
+    filter.lead = { id: { eq: lead.id } };
+  }
+  if (options.status !== undefined) {
+    const status = await resolveProjectStatus(options.status, options);
+    filter.status = { id: { eq: status.id } };
+  }
+  return Object.keys(filter).length ? filter : undefined;
+}
+
+export async function listProjects(
+  options: ProjectListOptions = {},
+): Promise<Connection<ListedProject>> {
+  const limit = parsePositiveLimit(options.limit) ?? Infinity;
+  let after = options.after ?? null;
+  if (after !== null && !after.trim()) throw new ConfigError("--after cannot be empty.");
+  const filter = await projectListFilter(options);
+  const credentials = await credentialOptions(options.debug);
+  const nodes: ListedProject[] = [];
+  const seen = new Set([after]);
+  for (let page = 0; page < 1000; page++) {
+    // Request only the remaining rows so the cursor follows the last returned project.
+    const first = Math.min(50, limit - nodes.length);
+    const { projects } = await executeGraphql<{ projects: Connection<ListedProject> }>(
+      PROJECT_LIST_QUERY,
+      { first, after, filter, includeArchived: options.includeArchived ?? false },
+      credentials,
+    );
+    nodes.push(...projects.nodes);
+    const { pageInfo } = projects;
+    if (!pageInfo.hasNextPage) return { nodes, pageInfo };
+    after = pageInfo.endCursor;
+    if (!after || seen.has(after)) throw new ConfigError("Invalid project pagination cursor.");
+    if (nodes.length >= limit) return { nodes, pageInfo };
+    seen.add(after);
+  }
+  throw new ConfigError("Project pagination limit reached. Use a smaller --limit.");
 }
 
 export async function getProject(
@@ -630,7 +703,25 @@ export function formatProject(project: Project): string {
   ].join("\n");
 }
 
-export function formatProjectsList(projects: ProjectReference[]): {
+function formatListDate(date: string | null, resolution: ListedProject["targetDateResolution"]) {
+  if (!date) return "";
+  const year = date.slice(0, 4);
+  const month = Number(date.slice(5, 7));
+  switch (resolution) {
+    case "year":
+      return year;
+    case "halfYear":
+      return `${year} H${Math.ceil(month / 6)}`;
+    case "quarter":
+      return `${year} Q${Math.ceil(month / 3)}`;
+    case "month":
+      return date.slice(0, 7);
+    default:
+      return date;
+  }
+}
+
+export function formatProjectsList(projects: ListedProject[]): {
   rows: Record<string, unknown>[];
   columns: string[];
 } {
@@ -640,11 +731,25 @@ export function formatProjectsList(projects: ProjectReference[]): {
       status: project.status.name,
       priority: project.priorityLabel,
       state: project.state,
+      lastHealth: project.health ?? "",
+      start: formatListDate(project.startDate, project.startDateResolution),
+      target: formatListDate(project.targetDate, project.targetDateResolution),
       lead: project.lead?.name ?? "",
       progress: `${Math.round(project.progress * 100)}%`,
       id: project.id,
     })),
-    columns: ["name", "status", "priority", "state", "lead", "progress", "id"],
+    columns: [
+      "name",
+      "status",
+      "priority",
+      "state",
+      "lead",
+      "progress",
+      "lastHealth",
+      "start",
+      "target",
+      "id",
+    ],
   };
 }
 
