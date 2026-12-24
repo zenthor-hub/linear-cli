@@ -27,6 +27,7 @@ async function postGraphql(
   variables: Record<string, unknown>,
   credential: Credential,
   options: ExecuteOptions,
+  canRetry: boolean,
 ): Promise<Response> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -42,7 +43,6 @@ async function postGraphql(
   }
 
   const maxRetries = options.maxRetries ?? 3;
-  const canRetry = !documentContainsMutation(query);
   const requestBody = JSON.stringify({ query, variables });
 
   let response: Response;
@@ -74,10 +74,12 @@ export async function executeGraphql<T>(
   variables: Record<string, unknown>,
   options: ExecuteOptions,
 ): Promise<T> {
+  const canRetry = !documentContainsMutation(query);
   let credential = options.credential;
-  let response = await postGraphql(query, variables, credential, options);
+  let response = await postGraphql(query, variables, credential, options, canRetry);
 
   if (
+    canRetry &&
     response.status === 401 &&
     options.refreshOnUnauthorized !== false &&
     (credential.source === "store" || credential.source === "clientCredentials")
@@ -89,7 +91,7 @@ export async function executeGraphql<T>(
       ? ({ ...process.env, LINEAR_PROFILE: credential.profile } as NodeJS.ProcessEnv)
       : process.env;
     credential = await resolveCredential({ forceRefresh: true, env });
-    response = await postGraphql(query, variables, credential, options);
+    response = await postGraphql(query, variables, credential, options, canRetry);
   }
 
   let body: GraphqlResponse<T>;
