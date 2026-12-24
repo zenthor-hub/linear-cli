@@ -1,7 +1,10 @@
+import { Command } from "commander";
 import { describe, expect, test, vi } from "vitest";
 
+import { addIssueActivity } from "../src/cli/issue-activity.ts";
 import {
   formatHistory,
+  listReplies,
   formatThreads,
   listHistory,
   listThreads,
@@ -214,12 +217,15 @@ describe("issue discussions", () => {
         { comment: { ...root, children: connection([{ ...reply, id: "r2" }], "r3") } },
       ],
       async (requests) => {
-        const data = await listThreads(ref, { limit: 2, replyLimit: 2 });
+        const data = await listThreads(ref, { after: "start", limit: 2, replyLimit: 2 });
         expect(data.hasMore).toBe(true);
         expect(data.threads[0]?.hasMoreReplies).toBe(true);
         expect(data.threads[0]?.replies.map((r) => r.id)).toEqual(["r", "r2"]);
-        expect(requests[2]?.variables.after).toBe("p1");
-        expect(requests[3]?.variables).toEqual({ id: "c", after: "r1" });
+        expect(data.pageInfo.endCursor).toBe("p2");
+        expect(data.threads[0]?.repliesPageInfo.endCursor).toBe("r3");
+        expect(requests[1]?.variables).toMatchObject({ after: "start", first: 2, replyFirst: 2 });
+        expect(requests[2]?.variables).toMatchObject({ after: "p1", first: 1 });
+        expect(requests[3]?.variables).toEqual({ id: "c", after: "r1", first: 1 });
         expect(formatThreads(data)).toMatch(/open[\s\S]*Answer[\s\S]*resolved/);
       },
     );
@@ -233,6 +239,16 @@ describe("issue discussions", () => {
             {
               id,
               actor: { name: "Ada" },
+              fromEstimate: 0,
+              toEstimate: 3,
+              fromCycle: { number: 0 },
+              toCycle: { name: "Launch" },
+              fromTeam: { key: "A" },
+              toTeam: { key: "B" },
+              toParent: { identifier: "B-1" },
+              fromProjectMilestone: { name: "Beta" },
+              fromTitle: "Old",
+              toTitle: "New\nTitle\x1b",
               fromPriority: 0,
               toPriority: 2,
               toState: { name: "Done" },
@@ -247,8 +263,124 @@ describe("issue discussions", () => {
       expect(data.hasMore).toBe(true);
       expect(requests[2]?.variables.after).toBe("a");
       expect(formatHistory(data)).toMatch(/Ada.*Done.*0 → 2/);
-      expect(requests[1]?.query).not.toMatch(/changes|fromTitle|attachment/);
+      expect(requests[1]?.query).not.toMatch(/changes|attachment/);
+      expect(requests[2]?.variables.first).toBe(1);
+      expect(data.pageInfo.endCursor).toBe("b");
+      expect(formatHistory(data)).toContain(
+        "cycle 0 → Launch, team A → B, estimate 0 → 3, milestone Beta → none, title Old → New Title , parent none → B-1",
+      );
+      expect(formatHistory(data)).not.toContain("\x1b");
     });
     await expect(listHistory(ref, { limit: 501 })).rejects.toThrow("500");
+  });
+});
+
+describe("activity continuation", () => {
+  const reply = { ...root, id: "r", parentId: root.id };
+  const page = (nodes: unknown[], cursor?: string) => ({
+    comment: { ...root, children: connection(nodes, cursor) },
+  });
+
+  test("resumes a truncated embedded list and returns only new replies in CLI JSON", async () => {
+    await withMockGraphql(
+      [
+        lookup,
+        {
+          issue: {
+            ...issue,
+            comments: connection([{ ...root, children: connection([reply], "one") }]),
+          },
+        },
+        page([{ ...reply, id: "r2" }], "two"),
+        page([{ ...reply, id: "r3" }], "three"),
+      ],
+      async (requests) => {
+        const data = await listThreads(ref, { limit: 1, replyLimit: 1 });
+        expect(requests[1]?.variables.replyFirst).toBe(1);
+        expect(data.hasMore).toBe(false);
+        expect(formatThreads(data)).toContain("issue replies c --after one");
+        const cmd = new Command().option("--json");
+        addIssueActivity(cmd);
+        const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+        try {
+          await cmd.parseAsync(
+            [
+              "replies",
+              "c",
+              "--after",
+              String(data.threads[0]?.repliesPageInfo.endCursor),
+              "--limit",
+              "2",
+              "--json",
+            ],
+            { from: "user" },
+          );
+          const result = JSON.parse(String(output.mock.calls[0]?.[0]));
+          expect(result).toMatchObject({
+            ok: true,
+            operation: "issue.replies",
+            data: [{ id: "r2" }, { id: "r3" }],
+            pageInfo: { hasNextPage: true, endCursor: "three" },
+          });
+        } finally {
+          output.mockRestore();
+        }
+        expect(requests.slice(2).map((r) => r.variables)).toEqual([
+          { id: "c", first: 2, after: "one" },
+          { id: "c", first: 1, after: "two" },
+        ]);
+      },
+    );
+  });
+  test.each([
+    null,
+    { ...root, id: "other" },
+    { ...root, issueId: null },
+    { ...root, parentId: "parent" },
+    { ...root, archivedAt: "today" },
+  ])("requires an active issue root %j", async (comment) => {
+    await withMockGraphql([{ comment }], async () => {
+      await expect(listReplies("c")).rejects.toThrow("root comment");
+    });
+  });
+  test("rejects foreign replies and a changed root issue", async () => {
+    for (const responses of [
+      [page([{ ...reply, issueId: "other" }])],
+      [page([{ ...reply, parentId: "other" }])],
+      [page([reply], "n"), { comment: { ...root, issueId: "other", children: connection([]) } }],
+    ]) {
+      await withMockGraphql(responses, async () => {
+        await expect(listReplies("c")).rejects.toThrow(/thread|root comment/);
+      });
+    }
+  });
+  test.each([null, "start"])(
+    "rejects invalid continuation %j even at the user limit",
+    async (endCursor) => {
+      await withMockGraphql(
+        [
+          lookup,
+          {
+            issue: {
+              ...issue,
+              history: { nodes: [{ id: "h" }], pageInfo: { hasNextPage: true, endCursor } },
+            },
+          },
+        ],
+        async (requests) => {
+          await expect(listHistory(ref, { limit: 1, after: "start" })).rejects.toThrow("cursor");
+          expect(requests[1]?.variables).toMatchObject({ first: 1, after: "start" });
+        },
+      );
+    },
+  );
+  test("stops an incomplete scan at the page cap", async () => {
+    await withMockGraphql(
+      Array.from({ length: 100 }, (_, i) => page([], String(i))),
+      async (requests) => {
+        await expect(listReplies("c")).rejects.toThrow("page limit");
+        expect(requests).toHaveLength(100);
+      },
+    );
   });
 });

@@ -5,6 +5,7 @@ import {
   THREAD_REPLIES_QUERY,
   ISSUE_HISTORY_QUERY,
   type ThreadRoot,
+  type ThreadTarget,
   type ThreadComment,
   type HistoryEntry,
 } from "../graphql/documents.ts";
@@ -14,19 +15,30 @@ import { checkRoot } from "./issue-threads.ts";
 import { getIssue, parsePositiveLimit } from "./issues.ts";
 import { credentialOptions } from "./shared.ts";
 
-type Options = { limit?: number; debug?: boolean };
+type Options = { limit?: number; after?: string; debug?: boolean };
 
-async function collect<T>(limit: number, page: (after: string | null) => Promise<Connection<T>>) {
+async function collect<T>(
+  limit: number,
+  initial: string | undefined,
+  size: number,
+  page: (after: string | null, first: number) => Promise<Connection<T>>,
+) {
   const nodes: T[] = [];
-  const seen = new Set<string>();
-  let after: string | null = null;
+  if (initial !== undefined && !initial.trim())
+    throw new ConfigError("Expected a non-empty --after cursor.");
+  const seen = new Set<string>(initial ? [initial] : []);
+  let after = initial ?? null;
   for (let i = 0; i < 100; i++) {
-    const result = await page(after);
+    const first = Math.min(size, limit - nodes.length);
+    const result = await page(after, first);
+    if (result.nodes.length > first)
+      throw new ConfigError("Issue activity exceeded the requested page size.");
     nodes.push(...result.nodes);
     const { hasNextPage, endCursor } = result.pageInfo;
-    if (!hasNextPage || nodes.length >= limit)
-      return { nodes: nodes.slice(0, limit), hasMore: hasNextPage || nodes.length > limit };
-    if (!endCursor || seen.has(endCursor)) throw new ConfigError("Invalid pagination cursor.");
+    if (hasNextPage === false) return { nodes, pageInfo: result.pageInfo };
+    if (hasNextPage !== true || !endCursor?.trim() || seen.has(endCursor))
+      throw new ConfigError("Invalid pagination cursor.");
+    if (nodes.length === limit) return { nodes, pageInfo: result.pageInfo };
     seen.add(endCursor);
     after = endCursor;
   }
@@ -39,49 +51,108 @@ function bounded(value?: number) {
   return limit;
 }
 
+async function collectReplies(
+  id: string,
+  limit: number,
+  initial: string | undefined,
+  auth: Awaited<ReturnType<typeof credentialOptions>>,
+  embedded?: { issueId: string; children: Connection<ThreadComment> },
+) {
+  let issueId = embedded?.issueId;
+  return collect<ThreadComment>(limit, initial, 50, async (after, first) => {
+    let children = after === null ? embedded?.children : undefined;
+    if (!children) {
+      const { comment } = await executeGraphql<{
+        comment: (ThreadTarget & { children: Connection<ThreadComment> }) | null;
+      }>(THREAD_REPLIES_QUERY, { id, after, first }, auth);
+      issueId ??= comment?.issueId ?? undefined;
+      if (!comment || !issueId?.trim())
+        throw new ConfigError("Expected a root comment on an issue.");
+      checkRoot(comment, id, issueId);
+      children = comment.children;
+    }
+    if (
+      children.nodes.some(
+        (reply) => reply.parentId !== id || reply.issueId !== issueId || reply.id === id,
+      )
+    )
+      throw new ConfigError("Reply does not belong to this issue thread.");
+    return children;
+  });
+}
+
+export async function listReplies(id: string, options: Options = {}) {
+  const limit = bounded(options.limit);
+  return collectReplies(id, limit, options.after, await credentialOptions(options.debug));
+}
+
 export async function listThreads(ref: string, options: Options & { replyLimit?: number } = {}) {
   const limit = bounded(options.limit);
   const replies = bounded(options.replyLimit);
   const { id, identifier } = await getIssue(ref, options);
   const auth = await credentialOptions(options.debug);
-  const roots = await collect<ThreadRoot>(limit, async (after) => {
+  const roots = await collect<ThreadRoot>(limit, options.after, 20, async (after, first) => {
     const { issue } = await executeGraphql<{
       issue: { id: string; comments: Connection<ThreadRoot> } | null;
-    }>(ISSUE_THREADS_QUERY, { id, after }, auth);
+    }>(ISSUE_THREADS_QUERY, { id, after, first, replyFirst: Math.min(10, replies) }, auth);
     if (issue?.id !== id) throw new ConfigError("Issue unavailable while reading threads.");
     return issue.comments;
   });
   const threads = [];
   for (const { children, ...root } of roots.nodes) {
     checkRoot(root, root.id, id);
-    const page = await collect<ThreadComment>(replies, async (after) => {
-      if (after === null) return children;
-      const { comment } = await executeGraphql<{ comment: ThreadRoot }>(
-        THREAD_REPLIES_QUERY,
-        { id: root.id, after },
-        auth,
-      );
-      checkRoot(comment, root.id, id);
-      return comment.children;
+    const page = await collectReplies(root.id, replies, undefined, auth, { issueId: id, children });
+    threads.push({
+      ...root,
+      replies: page.nodes,
+      hasMoreReplies: page.pageInfo.hasNextPage,
+      repliesPageInfo: page.pageInfo,
     });
-    if (page.nodes.some((reply) => reply.parentId !== root.id || reply.issueId !== id))
-      throw new ConfigError("Reply does not belong to this issue thread.");
-    threads.push({ ...root, replies: page.nodes, hasMoreReplies: page.hasMore });
   }
-  return { issue: { id, identifier }, threads, hasMore: roots.hasMore };
+  return {
+    issue: { id, identifier },
+    threads,
+    hasMore: roots.pageInfo.hasNextPage,
+    pageInfo: roots.pageInfo,
+  };
+}
+
+function singleLine(value: string) {
+  return value.replace(/[\p{Cc}\s]+/gu, " ");
+}
+
+function line(c: ThreadComment) {
+  return singleLine(
+    `${c.id} ${c.createdAt} ${c.user?.name ?? ""} ${singleLine(c.body ?? "").slice(0, 120)}`,
+  );
+}
+
+export function formatReplies(data: Awaited<ReturnType<typeof listReplies>>) {
+  return (
+    [
+      ...data.nodes.map(line),
+      ...(data.pageInfo.hasNextPage
+        ? [`More replies available (--after ${singleLine(data.pageInfo.endCursor ?? "")})`]
+        : []),
+    ].join("\n") || "(no replies)"
+  );
 }
 
 export function formatThreads(data: Awaited<ReturnType<typeof listThreads>>) {
-  const line = (c: ThreadComment) =>
-    `${c.id} ${c.createdAt} ${c.user?.name ?? ""} ${c.body?.replace(/\s+/g, " ").slice(0, 120) ?? ""}`;
   return [
     `${data.issue.identifier} threads`,
     ...data.threads.flatMap((root) => [
       `[${root.resolvedAt ? "resolved" : "open"}] ${line(root)}`,
       ...root.replies.map((r) => "  ↳ " + line(r)),
-      ...(root.hasMoreReplies ? ["  More replies available"] : []),
+      ...(root.hasMoreReplies
+        ? [
+            `  More replies available (issue replies ${root.id} --after ${singleLine(root.repliesPageInfo.endCursor ?? "")})`,
+          ]
+        : []),
     ]),
-    ...(data.hasMore ? ["More threads available"] : []),
+    ...(data.hasMore
+      ? [`More threads available (--after ${singleLine(data.pageInfo.endCursor ?? "")})`]
+      : []),
   ].join("\n");
 }
 
@@ -89,14 +160,19 @@ export async function listHistory(ref: string, options: Options = {}) {
   const limit = bounded(options.limit);
   const { id, identifier } = await getIssue(ref, options);
   const auth = await credentialOptions(options.debug);
-  const page = await collect<HistoryEntry>(limit, async (after) => {
+  const page = await collect<HistoryEntry>(limit, options.after, 50, async (after, first) => {
     const { issue } = await executeGraphql<{
       issue: { id: string; history: Connection<HistoryEntry> } | null;
-    }>(ISSUE_HISTORY_QUERY, { id, after }, auth);
+    }>(ISSUE_HISTORY_QUERY, { id, after, first }, auth);
     if (issue?.id !== id) throw new ConfigError("Issue unavailable while reading history.");
     return issue.history;
   });
-  return { issue: { id, identifier }, history: page.nodes, hasMore: page.hasMore };
+  return {
+    issue: { id, identifier },
+    history: page.nodes,
+    hasMore: page.pageInfo.hasNextPage,
+    pageInfo: page.pageInfo,
+  };
 }
 
 function changes(h: HistoryEntry) {
@@ -107,6 +183,13 @@ function changes(h: HistoryEntry) {
   change("state", h.fromState?.name, h.toState?.name);
   change("assignee", h.fromAssignee?.name, h.toAssignee?.name);
   change("project", h.fromProject?.name, h.toProject?.name);
+  const cycle = (c: HistoryEntry["fromCycle"]) => c?.name || c?.number;
+  change("cycle", cycle(h.fromCycle), cycle(h.toCycle));
+  change("team", h.fromTeam?.key, h.toTeam?.key);
+  change("estimate", h.fromEstimate, h.toEstimate);
+  change("milestone", h.fromProjectMilestone?.name, h.toProjectMilestone?.name);
+  change("title", h.fromTitle, h.toTitle);
+  change("parent", h.fromParent?.identifier, h.toParent?.identifier);
   change("priority", h.fromPriority, h.toPriority);
   change("due", h.fromDueDate, h.toDueDate);
   for (const label of h.addedLabels ?? []) parts.push("+" + label.name);
@@ -120,8 +203,8 @@ function changes(h: HistoryEntry) {
 export function formatHistory(data: Awaited<ReturnType<typeof listHistory>>) {
   const rows = data.history.map((h) => ({
     created: h.createdAt,
-    actor: h.actor?.name ?? "",
-    changes: changes(h),
+    actor: singleLine(h.actor?.name ?? ""),
+    changes: singleLine(changes(h)),
   }));
-  return `${data.issue.identifier} history${data.hasMore ? " (more available)" : ""}\n${renderTable(rows, ["created", "actor", "changes"])}`;
+  return `${data.issue.identifier} history${data.hasMore ? ` (more available) --after ${singleLine(data.pageInfo.endCursor ?? "")}` : ""}\n${renderTable(rows, ["created", "actor", "changes"])}`;
 }
