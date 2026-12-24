@@ -320,6 +320,7 @@ export interface IssueSummary {
   team: { id: string; key: string; name: string };
   state: { id: string; name: string; type: string };
   assignee: { id: string; name: string; email: string } | null;
+  labelIds?: string[];
   labels: Connection<{ id: string; name: string; color: string }>;
   project: { id: string; name: string } | null;
   projectMilestone: { id: string; name: string } | null;
@@ -365,8 +366,28 @@ const ISSUE_FIELDS = /* GraphQL */ `
 `;
 
 export const ISSUE_BY_ID_QUERY = /* GraphQL */ `
-  query IssueById($id: String!) {
-    issue(id: $id) { ${ISSUE_FIELDS} }
+  query IssueById($id: String!, $checkLabels: Boolean! = false) {
+    issue(id: $id) { ${ISSUE_FIELDS} labelIds @include(if: $checkLabels) }
+  }
+`;
+
+export const ISSUE_LABEL_PAGE_QUERY = /* GraphQL */ `
+  query IssueLabelPage($id: String!, $after: String!) {
+    issue(id: $id) {
+      id
+      labelIds
+      labels(first: 50, after: $after) {
+        nodes {
+          id
+          name
+          color
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
   }
 `;
 
@@ -375,13 +396,13 @@ export interface IssueByIdResult {
 }
 
 export const ISSUE_BY_IDENTIFIER_QUERY = /* GraphQL */ `
-  query IssueByIdentifier($teamKey: String!, $number: Float!, $includeArchived: Boolean) {
+  query IssueByIdentifier($teamKey: String!, $number: Float!, $includeArchived: Boolean, $checkLabels: Boolean! = false) {
     issues(
       first: 2
       filter: { team: { key: { eq: $teamKey } }, number: { eq: $number } }
       includeArchived: $includeArchived
     ) {
-      nodes { ${ISSUE_FIELDS} }
+      nodes { ${ISSUE_FIELDS} labelIds @include(if: $checkLabels) }
       pageInfo { hasNextPage endCursor }
     }
   }

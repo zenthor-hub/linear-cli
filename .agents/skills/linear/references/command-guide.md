@@ -239,7 +239,7 @@ linear issue update STU-123 --add-label bug --remove-label wontfix --json
 linear issue update STU-123 --label bug --label customer-impact --json
 ```
 
-`--label` replaces the full label set. Prefer `--add-label` / `--remove-label` for incremental changes. Do not combine replace and add/remove in one command.
+`--label` replaces the full label set. Review all current names in `data.plannedChanges.labels.from` when a change is planned. The CLI reads every page and stops before preview or apply if it cannot verify the full set. Prefer `--add-label` / `--remove-label` for incremental changes. Do not combine replace and add/remove in one command.
 
 Create an issue:
 
