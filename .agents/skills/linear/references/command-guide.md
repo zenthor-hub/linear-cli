@@ -67,7 +67,7 @@ linear issue get https://linear.app/acme/issue/STU-123/fix-export --json
 linear issue get --branch dev/stu-123-fix-export --json
 ```
 
-Use one reference at a time. A URL must match the authenticated workspace’s URL key. Select the corresponding `--profile` explicitly. The CLI ignores the title slug, query and fragment. Branch lookup sends the supplied name to Linear. Both lookups exclude archived issues. Check `data.identifier`, `data.previousIdentifiers` and `data.branchName` after a team move. Use the current identifier for writes.
+Use one reference at a time. A URL must match the authenticated workspace’s URL key and contain the current identifier. After a team move, use the new URL, UUID or linked Git branch. Select the corresponding `--profile` explicitly. The CLI ignores the title slug, query and fragment. Branch lookup sends the supplied name to Linear. Both lookups exclude archived issues. Check `data.identifier`, `data.previousIdentifiers` and `data.branchName` after a team move. Use the current identifier for writes.
 
 List attachments or find linked GitHub PRs using the same read-only references:
 
