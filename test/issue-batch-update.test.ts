@@ -23,6 +23,7 @@ function issue(n: number) {
     updatedAt: "2026-01-01T00:00:00Z",
     archivedAt: null,
     trashed: false,
+    labelIds: [],
     priority: 1,
     estimate: 0,
     assignee: null,

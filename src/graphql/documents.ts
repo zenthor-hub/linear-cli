@@ -580,8 +580,35 @@ export interface IssueBatchCreateResult {
   };
 }
 
+export const BATCH_UPDATE_LABELS = /* GraphQL */ `
+  query BatchUpdateLabels($after: String, $filter: IssueLabelFilter!) {
+    issueLabels(first: 250, after: $after, filter: $filter) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        id
+        name
+        team {
+          id
+        }
+        isGroup
+        groupType
+        parent {
+          id
+        }
+        inheritedFrom {
+          id
+        }
+      }
+    }
+  }
+`;
+
 const BATCH_UPDATE_FIELDS = /* GraphQL */ `
   id
+  labelIds
   identifier
   updatedAt
   archivedAt
