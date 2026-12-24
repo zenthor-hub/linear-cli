@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { batchUpdateIssues, formatBatchUpdate } from "../src/commands/batch-update.ts";
 import { successEnvelope } from "../src/output/format.ts";
-import { rawGraphqlBody, withMockGraphql } from "./fixtures.ts";
+import {
+  teamEstimates,
+  cyclesResponse,
+  usersResponse,
+  userAda,
+  rawGraphqlBody,
+  withMockGraphql,
+} from "./fixtures.ts";
 
 function issue(n: number) {
   return {
@@ -18,6 +25,8 @@ function issue(n: number) {
     trashed: false,
     priority: 1,
     estimate: 0,
+    assignee: null,
+    cycle: null,
     dueDate: null,
   };
 }
@@ -41,10 +50,15 @@ beforeEach(async () => {
 });
 afterEach(async () => rm(dir, { recursive: true, force: true }));
 
-async function preview(targets = refs, options = high, nodes: unknown[] = [two, one]) {
-  return withMockGraphql([snapshot(nodes)], async (requests) => {
+async function preview(
+  targets = refs,
+  options: Parameters<typeof batchUpdateIssues>[1] = high,
+  nodes: unknown[] = [two, one],
+  reads: unknown[] = [],
+) {
+  return withMockGraphql([snapshot(nodes), ...reads], async (requests) => {
     const data = await batchUpdateIssues(targets, options);
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(1 + reads.length);
     expect(requests[0]?.query).toContain("query BatchUpdateTargets");
     const envelope = successEnvelope("issue.batch-update", data);
     await writeFile(plan, JSON.stringify(envelope));
@@ -59,7 +73,7 @@ describe("reviewed batch updates", () => {
       { ...one, estimate: 3, dueDate: "2026-02-01" },
     ];
     const options = { ...high, estimate: "0", dueDate: "none" };
-    const { data } = await preview(refs, options, nodes);
+    const { data } = await preview(refs, options, nodes, [teamEstimates("team")]);
     expect(data.rows[0]).toMatchObject({
       id: one.id,
       before: { estimate: 3 },
@@ -69,23 +83,116 @@ describe("reviewed batch updates", () => {
     await withMockGraphql(
       [
         snapshot(nodes.toReversed()),
+        teamEstimates("team"),
         { issueBatchUpdate: { success: true, issues: [{ ...one, priority: 2 }] } },
       ],
       async (requests) => {
         expect((await batchUpdateIssues(refs, { ...options, plan, apply: true })).applied).toBe(
           true,
         );
-        expect(requests).toHaveLength(2);
+        expect(requests).toHaveLength(3);
         expect(requests[0]?.variables).toEqual({
           targets: [{ team: { key: { eq: "STU" } }, number: { eq: 1 } }, { id: { eq: two.id } }],
         });
-        expect(requests[1]?.query).toContain("mutation IssueBatchUpdate");
-        expect(requests[1]?.variables).toEqual({
+        expect(requests[2]?.query).toContain("mutation IssueBatchUpdate");
+        expect(requests[2]?.variables).toEqual({
           ids: [one.id],
           input: { priority: 2, estimate: 0, dueDate: null },
         });
       },
     );
+  });
+
+  test("binds team cycle, owner and period, verifies IDs and omits unchanged assignments", async () => {
+    const options = { assignee: "Ada", cycle: "active" };
+    const cycle = { id: "c1", team: one.team, isActive: true, isNext: false };
+    const assigned = { assignee: { id: "u1" }, cycle: { id: "c1" } };
+    const nodes = [one, { ...two, ...assigned }];
+    const reads = [usersResponse(), cyclesResponse([cycle])];
+    const { data } = await preview(refs, options, nodes, reads);
+    expect(data.input).toEqual({ assigneeId: "u1", cycleId: "c1" });
+    expect(data.ids).toEqual([one.id]);
+    for (const [user, target] of [
+      [userAda, { ...cycle, id: "c2" }],
+      [{ ...userAda, id: "u2" }, cycle],
+      [userAda, { ...cycle, team: { id: "wrong" } }],
+    ] as const) {
+      await withMockGraphql(
+        [snapshot(nodes), { users: { nodes: [user] } }, cyclesResponse([target])],
+        async (requests) => {
+          await expect(batchUpdateIssues(refs, { ...options, plan, apply: true })).rejects.toThrow(
+            /plan differs|team/,
+          );
+          expect(requests).toHaveLength(3);
+        },
+      );
+    }
+    for (const override of [{ cycle: null }, { assignee: { id: "other" } }, {}]) {
+      await withMockGraphql(
+        [
+          snapshot(nodes),
+          ...reads,
+          { issueBatchUpdate: { success: true, issues: [{ ...one, ...assigned, ...override }] } },
+        ],
+        async (requests) => {
+          const apply = batchUpdateIssues(refs, { ...options, plan, apply: true });
+          if (Object.keys(override).length) await expect(apply).rejects.toThrow(/uncertain/);
+          else expect((await apply).applied).toBe(true);
+          expect(requests.at(-1)?.variables).toEqual({ ids: [one.id], input: data.input });
+          expect(requests[2]?.variables).toMatchObject({
+            filter: { team: { id: { eq: "team" } } },
+          });
+          expect(requests).toHaveLength(4);
+        },
+      );
+    }
+  });
+
+  test("never interprets an incomplete or inactive user as a clear", async () => {
+    for (const user of [null, { ...userAda, active: false }]) {
+      await withMockGraphql([snapshot(), { users: { nodes: [user] } }], async (requests) => {
+        await expect(batchUpdateIssues(refs, { assignee: "Ada" })).rejects.toThrow(/assignee/);
+        expect(requests).toHaveLength(2);
+      });
+    }
+  });
+
+  test("uses the reviewed viewer and supports clearing assignments", async () => {
+    expect((await preview(refs, { assignee: "me" })).data.input).toEqual({ assigneeId: "user" });
+    const { data } = await preview(refs, { assignee: "none", cycle: "none" });
+    expect(data.input).toEqual({ assigneeId: null, cycleId: null });
+    expect(data.ids).toEqual([]);
+  });
+
+  test("reports confirmed adjustments only after checking all other fields and targets", async () => {
+    const options = { estimate: "4" };
+    const settings = teamEstimates("team");
+    await preview(refs, options, [one, two], [settings]);
+    await withMockGraphql(
+      [snapshot(), teamEstimates("team", { issueEstimationExtended: true })],
+      async (requests) => {
+        await expect(batchUpdateIssues(refs, { ...options, plan, apply: true })).rejects.toThrow(
+          /plan differs/,
+        );
+        expect(requests).toHaveLength(2);
+      },
+    );
+    const adjusted = { ...one, estimate: 5 };
+    for (const other of [
+      { ...two, estimate: 4 },
+      { ...two, priority: 3 },
+      { ...two, estimate: undefined },
+    ]) {
+      await withMockGraphql(
+        [snapshot(), settings, { issueBatchUpdate: { success: true, issues: [other, adjusted] } }],
+        async (requests) => {
+          await expect(batchUpdateIssues(refs, { ...options, plan, apply: true })).rejects.toThrow(
+            other.estimate === 4 ? /STU-1 requested 4, returned 5/ : /uncertain/,
+          );
+          expect(requests).toHaveLength(3);
+        },
+      );
+    }
   });
 
   test("accepts 50 and never writes an all-unchanged batch", async () => {
@@ -111,6 +218,7 @@ describe("reviewed batch updates", () => {
         {},
         { dueDate: "2026-02-30" },
         { estimate: "-1" },
+        { estimate: "65" },
         { ...high, apply: true },
       ]) {
         await expect(batchUpdateIssues(refs, opts)).rejects.toThrow();

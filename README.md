@@ -405,14 +405,16 @@ If the response is lost, recheck with the same `--file` and `--plan` without `--
 Use a private directory outside the checkout for the complete preview. Specify 1–50 unique current issue identifiers or UUIDs on one team. There is no search expansion.
 
 ```bash
-linear --profile work issue batch-update STU-1 STU-2 --priority high --json > update.json
+linear --profile work issue batch-update STU-1 STU-2 --assignee me --cycle next --json > update.json
 # Review the identity, team, each row and the exact IDs and input before approving.
-linear --profile work issue batch-update STU-1 STU-2 --priority high --plan update.json --apply --json
+linear --profile work issue batch-update STU-1 STU-2 --assignee me --cycle next --plan update.json --apply --json
 ```
 
-Combine `--priority`, `--due-date` (YYYY-MM-DD) and `--estimate` (non-negative integer) for one shared patch. Use `none` to clear a field. The plan includes unchanged rows for review. Only changed IDs enter the single `issueBatchUpdate` request. An all-unchanged batch returns `applied: false`.
+Combine `--assignee` (me, name, email or ID), `--cycle` (active, next, name, number or ID on the issues’ team), `--priority`, `--due-date` (YYYY-MM-DD) and `--estimate` for one shared patch. Use separate plans for different owners. A changed assignee match or cycle rollover requires a fresh preview. Use `none` to clear a field. The plan includes unchanged rows for review. Only changed IDs enter the single `issueBatchUpdate` request. An all-unchanged batch returns `applied: false`.
 
 Repeat the same arguments in the same order with `--plan` alone to recheck. Apply requires both flags and compares the full preview against a fresh read, including profile, workspace, viewer, UUIDs, timestamps and before/after values. A concurrent edit can still occur between the read and write because the mutation has no per-issue version condition. The CLI never splits or retries the write. If the result is uncertain, inspect each issue before considering a fresh preview.
+
+Single and batch creates and updates accept integer estimates from 0 to 64 when estimation is enabled. Zero requires team support. The CLI sends the exact number. If Linear returns a different estimate, the write succeeded and the CLI exits with `EstimateAdjustmentError` listing requested and returned values. Inspect the issues before making further changes.
 
 ## Releasing
 

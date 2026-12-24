@@ -53,6 +53,18 @@ export async function withMockGraphql<T>(
   }
 }
 
+export function teamEstimates(id = "t1", overrides = {}) {
+  return {
+    team: {
+      id,
+      issueEstimationType: "linear",
+      issueEstimationAllowZero: true,
+      issueEstimationExtended: false,
+      ...overrides,
+    },
+  };
+}
+
 export const teamNode = { id: "t1", key: "STU", name: "Studio", private: false, archivedAt: null };
 export const stateTodo = { id: "s1", name: "Todo", type: "unstarted", position: 1, team: teamNode };
 export const stateDone = { id: "s2", name: "Done", type: "completed", position: 2, team: teamNode };

@@ -236,13 +236,15 @@ linear issue batch-create --file ./tickets.json --plan ./plan.json --json
 Update 1–50 explicit, unique issue identifiers or UUIDs on one team with one shared patch:
 
 ```bash
-linear issue batch-update STU-1 STU-2 --priority high --json > ./update.json
-linear issue batch-update STU-1 STU-2 --priority high --plan ./update.json --json
+linear issue batch-update STU-1 STU-2 --assignee me --cycle next --json > ./update.json
+linear issue batch-update STU-1 STU-2 --assignee me --cycle next --plan ./update.json --json
 ```
 
-- Use any combination of `--priority`, `--due-date YYYY-MM-DD` and `--estimate` (non-negative integer). Use `none` to clear. Search results never expand automatically.
+- Combine `--assignee` (me, name, email or ID), `--cycle` (active, next, name, number or ID on this team), `--priority`, `--due-date YYYY-MM-DD` and `--estimate`. Review a separate plan per owner and refresh it if a match changes or the cycle rolls over. Use `none` to clear. Search results never expand automatically.
 - Save the full envelope privately outside the checkout. Review profile, workspace, viewer, team, each UUID, `updatedAt`, before/after values and the exact write IDs. Add `--apply` to the second command only after approval. Keep the target order and patch unchanged.
 - Apply rechecks the full plan and skips unchanged rows. There is at most one write. Concurrent edits can race the final read. On a missing or uncertain response inspect every target before planning another write. Never retry blindly.
+
+- Single and batch creates and updates accept integer estimates from 0 to 64 when estimation is enabled. Zero requires team support. The CLI sends the exact number. If Linear returns a different estimate, the write succeeded and the CLI exits with `EstimateAdjustmentError` listing requested and returned values. Inspect the issues before making further changes.
 
 Comment on an issue:
 

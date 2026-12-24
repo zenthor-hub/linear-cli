@@ -1,6 +1,6 @@
 import { resolveCredential } from "../config.ts";
 import { ConfigError } from "../errors.ts";
-import { executeGraphql } from "../graphql/client.ts";
+import { executeGraphql, type ExecuteOptions } from "../graphql/client.ts";
 import {
   USERS_QUERY,
   VIEWER_USER_QUERY,
@@ -23,6 +23,7 @@ export interface UsersListOptions {
 }
 
 export interface ResolveUserOptions {
+  credentials?: ExecuteOptions;
   debug?: boolean;
   /** Override empty-match error message. */
   emptyMessage?: string;
@@ -86,11 +87,10 @@ export async function resolveUser(
     ? { id: { eq: userRef } }
     : { or: [{ email: { eqIgnoreCase: userRef } }, { name: { eqIgnoreCase: userRef } }] };
 
-  const credential = await resolveCredential();
   const data = await executeGraphql<UsersResult>(
     USERS_QUERY,
     { includeArchived: false, filter },
-    { credential, debug: options.debug },
+    options.credentials ?? { credential: await resolveCredential(), debug: options.debug },
   );
   return singleMatch(
     data.users.nodes,

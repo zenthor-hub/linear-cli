@@ -13,6 +13,7 @@ import {
   type IssueBatchCreateResult,
   type ViewerResult,
 } from "../graphql/documents.ts";
+import { checkEstimates, estimateSettings } from "./estimates.ts";
 import { buildScopedIssueCreateInput, resolveIssueCreateScope } from "./issues.ts";
 import { credentialOptions, readTextInput } from "./shared.ts";
 
@@ -29,7 +30,7 @@ const rowSchema = z.strictObject({
   title: ref,
   description: z.string().optional(),
   priority: z.union([ref, z.int().min(0).max(4)]).optional(),
-  estimate: z.int().nonnegative().optional(),
+  estimate: z.int().min(0).max(64).optional(),
   dueDate: z.iso.date().optional(),
   state: ref.optional(),
   assignee: ref.optional(),
@@ -170,6 +171,7 @@ async function resolveBatch(
     viewerId: viewer.id,
     team: { id: scope.team.id, key: scope.team.key },
     mapping,
+    ...(await estimateSettings(scope.team.id, issues, credentials)),
     input: { issues },
   };
 }
@@ -223,7 +225,7 @@ export async function batchCreateIssues(options: IssueBatchOptions) {
   const response = await executeGraphql<IssueBatchCreateResult>(
     ISSUE_BATCH_CREATE,
     { input: plan.input },
-    credentials,
+    { ...credentials, refreshOnUnauthorized: false },
   ).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : "Request failed";
     throw new CliError(
@@ -243,6 +245,9 @@ export async function batchCreateIssues(options: IssueBatchOptions) {
       throw new CliError("Incomplete batch response. Recheck the same --plan without --apply.");
     return { key, ...issue };
   });
+  checkEstimates(
+    result.map((issue, index) => ({ issue, requested: plan.input.issues[index]?.estimate })),
+  );
   return { ...plan, applied: true, result };
 }
 
