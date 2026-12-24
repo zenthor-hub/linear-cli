@@ -10,6 +10,7 @@ export interface GraphqlResponse<T> {
 }
 
 export interface ExecuteOptions {
+  /** A successful read retry updates this for later calls sharing the options. */
   credential: Credential;
   debug?: boolean;
   /** Max retries for rate-limit / transient server errors. Default 3. */
@@ -27,6 +28,7 @@ async function postGraphql(
   variables: Record<string, unknown>,
   credential: Credential,
   options: ExecuteOptions,
+  canRetry: boolean,
 ): Promise<Response> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -42,7 +44,6 @@ async function postGraphql(
   }
 
   const maxRetries = options.maxRetries ?? 3;
-  const canRetry = !documentContainsMutation(query);
   const requestBody = JSON.stringify({ query, variables });
 
   let response: Response;
@@ -74,10 +75,13 @@ export async function executeGraphql<T>(
   variables: Record<string, unknown>,
   options: ExecuteOptions,
 ): Promise<T> {
-  let credential = options.credential;
-  let response = await postGraphql(query, variables, credential, options);
+  const canRetry = !documentContainsMutation(query);
+  const credential = options.credential;
+  let refreshed: Credential | undefined;
+  let response = await postGraphql(query, variables, credential, options, canRetry);
 
   if (
+    canRetry &&
     response.status === 401 &&
     options.refreshOnUnauthorized !== false &&
     (credential.source === "store" || credential.source === "clientCredentials")
@@ -88,8 +92,8 @@ export async function executeGraphql<T>(
     const env = credential.profile
       ? ({ ...process.env, LINEAR_PROFILE: credential.profile } as NodeJS.ProcessEnv)
       : process.env;
-    credential = await resolveCredential({ forceRefresh: true, env });
-    response = await postGraphql(query, variables, credential, options);
+    refreshed = await resolveCredential({ forceRefresh: true, env });
+    response = await postGraphql(query, variables, refreshed, options, canRetry);
   }
 
   let body: GraphqlResponse<T>;
@@ -112,5 +116,6 @@ export async function executeGraphql<T>(
     throw new LinearGraphqlError([{ message: "Missing GraphQL data" }], body);
   }
 
+  if (refreshed && options.credential === credential) options.credential = refreshed;
   return body.data;
 }

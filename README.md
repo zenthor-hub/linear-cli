@@ -328,6 +328,8 @@ bun run linear -- auth logout
 
 Credentials are stored at `~/.config/linear-cli/credentials.json` (override with `LINEAR_CREDENTIALS_FILE`). Access tokens refresh automatically.
 
+The CLI can refresh credentials before sending a request. Queries may retry after HTTP 401 with refreshed credentials or after rate limits and transient server errors. The CLI never automatically retries a GraphQL document containing a mutation, including mixed documents sent through `linear-admin gql`. If a write fails, check the target in Linear before trying again.
+
 ### Named credential profiles (opt-in)
 
 Use named profiles when you need to work with more than one Linear workspace. This does not change the existing authentication behavior: commands without `--profile` continue to use environment credentials and the legacy credentials file exactly as before.

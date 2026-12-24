@@ -50,6 +50,8 @@ linear --profile client-a auth profile remove
 
 Profiles live under `~/.config/linear-cli/profiles/`. A selected profile takes precedence over `LINEAR_API_KEY`, `LINEAR_ACCESS_TOKEN`, and `LINEAR_CREDENTIALS_FILE`, which are ignored while it is selected.
 
+The CLI can refresh credentials before sending a request. Queries may retry after HTTP 401 with refreshed credentials or after rate limits and transient server errors. The CLI never automatically retries a GraphQL document containing a mutation, including mixed documents sent through `linear-admin gql`. If a write fails, check the target in Linear before trying again.
+
 Check identity and workspace:
 
 ```bash
