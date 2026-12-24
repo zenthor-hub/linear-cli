@@ -223,6 +223,12 @@ JSON keeps the issue array in `data`. If `pageInfo.hasNextPage` is true, repeat 
 
 This CLI is intentionally **not** a full Linear API client. Linear’s public schema exposes hundreds of queries/mutations (initiatives, customers, releases, integrations, etc.). Inbox notifications (`linear notification`) and Linear Docs (`linear doc`) are curated surfaces; everything else should use `linear-admin gql`. Mutations default to dry-run and require `--apply`.
 
+### Project dependencies
+
+`linear project dependencies "Export" --team STU --limit 25 --json` reads relations by project name or ID. Omit `--team` for a unique reference. Use `--include-archived` to include archived projects and relations.
+
+`data.incoming` and `data.outgoing` each return up to 50 nodes by default (maximum 500 per direction). When `pageInfo.hasNextPage` is true, pass that side’s `pageInfo.endCursor` to `--incoming-after` or `--outgoing-after`. A side without a cursor starts over. Direction follows source and target. The CLI preserves both milestones, raw anchors and relation type without inferring blockers.
+
 ### Cycle reporting
 
 Use a team key, name or ID with a non-archived cycle reference (active, next, exact name, number or ID).
@@ -237,12 +243,6 @@ linear cycle unfinished 8 --team STU --limit 25 --after CURSOR --json
 `get` and `report` return Linear’s current weighted `progress` (0–1). The report also shows daily estimates in points (scope, completed and in progress) and separate total and completed issue counts. JSON preserves each history array. The table aligns them by zero-based index and marks missing samples with `-`. Zero is a recorded value. These histories do not measure capacity.
 
 `unfinished` requires a non-null `completedAt`. Membership comes from Linear at cycle close, including visible archived issues. Issue details are current, so an issue can now be done or assigned to another cycle. JSON returns issues in `data` with the original `cycle` and `pageInfo` alongside. The default limit is 50. When `pageInfo.hasNextPage` is true, reuse `pageInfo.endCursor` with the same team and cycle.
-
-### Project dependencies
-
-`linear project dependencies "Export" --team STU --limit 25 --json` reads relations by project name or ID. Omit `--team` for a unique reference. Use `--include-archived` to include archived projects and relations.
-
-`data.incoming` and `data.outgoing` each return up to 50 nodes by default (maximum 500 per direction). When `pageInfo.hasNextPage` is true, pass that side’s `pageInfo.endCursor` to `--incoming-after` or `--outgoing-after`. A side without a cursor starts over. Direction follows source and target. The CLI preserves both milestones, raw anchors and relation type without inferring blockers.
 
 ### Linear Docs behaviour
 
