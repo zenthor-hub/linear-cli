@@ -18,6 +18,7 @@ import type { Connection } from "../graphql/paginate.ts";
 import { resolveCycle } from "./cycles.ts";
 import type { IssueSearchOptions } from "./issues.ts";
 import { resolveLabels } from "./labels.ts";
+import { checkCursor, pageCursor } from "./manual-pagination.ts";
 import { parsePriority } from "./shared.ts";
 
 export interface IssueSearchFilters {
@@ -138,15 +139,6 @@ export interface IssueSearchHit extends IssueSummary {
   dependencies?: { blockedBy: DependencyIssue[]; blocks: DependencyIssue[] };
 }
 
-function nextCursor(pageInfo: Connection<unknown>["pageInfo"], previous: string | null) {
-  if (pageInfo.hasNextPage && (!pageInfo.endCursor || pageInfo.endCursor === previous)) {
-    throw new ConfigError(
-      "Linear returned an invalid pagination cursor. Search results are incomplete.",
-    );
-  }
-  return pageInfo.endCursor;
-}
-
 async function openDependencies(
   id: string,
   initial: DependencyConnection | undefined,
@@ -155,9 +147,10 @@ async function openDependencies(
 ): Promise<DependencyIssue[]> {
   const peers: DependencyIssue[] = [];
   let connection = initial;
-  let after: string | null = null;
+  const seen = new Set<string | null>();
   for (let page = 0; page < MAX_PAGES; page++) {
     if (!connection) throw new ConfigError(`Missing ${direction} for issue ${id}.`);
+    const after = pageCursor(connection, page === 0 ? 10 : 50, seen);
     for (const { type, peer } of connection.nodes) {
       if (
         type === "blocks" &&
@@ -167,9 +160,8 @@ async function openDependencies(
         peers.push(peer);
       }
     }
-    if (!connection.pageInfo.hasNextPage) return peers;
+    if (after === null) return peers;
     if (page + 1 === MAX_PAGES) break;
-    after = nextCursor(connection.pageInfo, after);
     const data = await executeGraphql<{ issue: DependencyFields | null }>(
       ISSUE_DEPENDENCY_PAGE_QUERY,
       { id, after, incoming: direction === "inverseRelations" },
@@ -178,6 +170,25 @@ async function openDependencies(
     connection = data.issue?.[direction];
   }
   throw new ConfigError(`Dependency pagination limit reached for issue ${id}.`);
+}
+
+function matchCursor(
+  connection: IssueSearchConnection,
+  index: number,
+  seen: ReadonlySet<string | null>,
+) {
+  const { edges } = connection;
+  if (!Array.isArray(edges) || edges.length !== connection.nodes.length) {
+    throw new ConfigError("Missing issue pagination cursor.");
+  }
+  const endCursor = checkCursor(edges[index]?.cursor, seen);
+  if (
+    endCursor === connection.pageInfo.endCursor ||
+    edges.some((edge, i) => i !== index && edge?.cursor === endCursor)
+  ) {
+    throw new ConfigError("Ambiguous issue pagination cursor.");
+  }
+  return endCursor;
 }
 
 export async function fetchIssueSearch(
@@ -191,6 +202,8 @@ export async function fetchIssueSearch(
   const nodes: IssueSearchHit[] = [];
   const filtering = options.blocked || options.unblocked || options.blocking;
   let after = options.after ?? null;
+  if (after !== null && !after.trim()) throw new ConfigError("--after cannot be empty.");
+  const seen = new Set([after]);
   for (let page = 1; ; page++) {
     // Scan several candidates even for a single remaining match. Keep the nested
     // selections within the complexity budget even if directives are counted.
@@ -199,6 +212,7 @@ export async function fetchIssueSearch(
     const connection = variables.term
       ? (await executeGraphql<SearchIssuesResult>(SEARCH_ISSUES_QUERY, args, creds)).searchIssues
       : (await executeGraphql<{ issues: IssueSearchConnection }>(ISSUES_QUERY, args, creds)).issues;
+    after = pageCursor(connection, first, seen);
     for (const [index, candidate] of connection.nodes.entries()) {
       const { inverseRelations, relations, ...issue } = candidate;
       const blockedBy = incoming
@@ -216,12 +230,10 @@ export async function fetchIssueSearch(
       if (nodes.length === limit) {
         if (index + 1 === connection.nodes.length) break;
         // The page cursor would skip the remaining candidates.
-        const pageInfo = { hasNextPage: true, endCursor: connection.edges[index]?.cursor ?? null };
-        nextCursor(pageInfo, after);
-        return { nodes, pageInfo };
+        const endCursor = matchCursor(connection, index, seen);
+        return { nodes, pageInfo: { hasNextPage: true, endCursor } };
       }
     }
-    after = nextCursor(connection.pageInfo, after);
     if (!connection.pageInfo.hasNextPage || nodes.length === limit || page === MAX_PAGES) {
       return { nodes, pageInfo: connection.pageInfo };
     }

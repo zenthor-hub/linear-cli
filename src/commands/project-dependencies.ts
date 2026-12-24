@@ -7,6 +7,7 @@ import {
 } from "../graphql/documents.ts";
 import type { Connection } from "../graphql/paginate.ts";
 import { parsePositiveLimit } from "./issues.ts";
+import { pageCursor } from "./manual-pagination.ts";
 import { resolveProjectReference, type ProjectCommandOptions } from "./projects.ts";
 import { credentialOptions } from "./shared.ts";
 
@@ -26,6 +27,9 @@ type Page = {
 export async function listProjectDependencies(ref: string, options: DependencyOptions = {}) {
   const limit = parsePositiveLimit(options.limit) ?? 50;
   if (limit > 500) throw new ConfigError("Maximum limit is 500 per direction.");
+  if (options.incomingAfter?.trim() === "" || options.outgoingAfter?.trim() === "") {
+    throw new ConfigError("--incoming-after and --outgoing-after cannot be empty.");
+  }
   const includeArchived = options.includeArchived ?? false;
   const project = await resolveProjectReference(ref, options);
   const auth = await credentialOptions(options.debug);
@@ -43,14 +47,11 @@ export async function listProjectDependencies(ref: string, options: DependencyOp
       if (data.project?.id !== project.id || (!includeArchived && data.project.archivedAt)) {
         throw new ConfigError("Project unavailable while reading dependencies.");
       }
-      const { nodes: batch, pageInfo } = data.project.dependencies;
-      if (batch.length > first) throw new ConfigError("Dependency page exceeded requested size.");
-      nodes.push(...batch);
-      if (!pageInfo.hasNextPage) return { nodes, pageInfo };
-      after = pageInfo.endCursor;
-      if (!after || seen.has(after)) throw new ConfigError("Invalid dependency pagination cursor.");
-      if (nodes.length === limit) return { nodes, pageInfo };
-      seen.add(after);
+      const { dependencies } = data.project;
+      after = pageCursor(dependencies, first, seen);
+      nodes.push(...dependencies.nodes);
+      if (after === null || nodes.length === limit)
+        return { nodes, pageInfo: dependencies.pageInfo };
     }
     throw new ConfigError("Project dependencies exceeded the page limit.");
   }

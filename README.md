@@ -306,6 +306,8 @@ Project descriptions are limited to 255 Unicode characters by this CLI and map t
 
 Commands that collect pages into a single array stop when they reach the requested limit or exhaust the results. If another page is needed but the cursor is missing or repeats, or the page cap is reached, the CLI reports `ConfigError` (exit `2`) instead of returning a partial array. This also stops writes that depend on an incomplete lookup, such as the duplicate check for `project create`.
 
+Issue search, project lists and project dependency lists also validate pagination before returning a limited result. Missing or non-boolean `hasNextPage`, oversized pages and blank or repeated continuation cursors cause `ConfigError` (exit `2`). A short or empty page can still have more results. Follow the returned cursor while `hasNextPage` is true.
+
 For `doc search --team` and `doc search --project`, narrow the search text or lower `--limit` if the four-page cap is reached.
 
 ## Authentication
