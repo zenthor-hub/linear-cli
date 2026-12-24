@@ -74,9 +74,12 @@ List attachments or find linked GitHub PRs using the same read-only references:
 ```bash
 linear issue attachments STU-123 --limit 25 --json
 linear issue attachments --branch dev/stu-123-fix-export --github-prs --json
+linear issue by-pr https://github.com/org/repo/pull/123 --limit 25 --json
 ```
 
 The command follows attachment pages and returns up to `--limit` matches (default 50). Raise the limit when `data.hasMore` is true. Each item in `data.attachments` has `id`, `sourceType`, `createdAt` and `githubPullRequestUrl`. The last field is null unless the link matches `https://github.com/<owner>/<repo>/pull/<number>`. Query strings, fragments, other URLs, titles and integration metadata are omitted. Verify merge and deployment separately with the repository and deployment provider.
+
+`issue by-pr` looks up the canonical HTTPS GitHub PR URL in Linear without contacting GitHub. It removes the trailing slash, query and fragment. Each item in `data` pairs an `attachmentId` with its `issue`. Multiple issues can match and the same issue can appear more than once. The limit counts attachments (default 50, maximum 500). When `pageInfo.hasNextPage` is true, pass `pageInfo.endCursor` to `--after` with the same URL and profile. An empty array means no visible, unarchived attachments matched that URL on this page. Other URL variants or inaccessible links may exist.
 
 Search issues (structured filters and/or full-text):
 

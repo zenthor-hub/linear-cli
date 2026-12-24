@@ -667,6 +667,33 @@ export interface IssueAttachmentsResult {
   } | null;
 }
 
+export const ISSUES_BY_PR_QUERY = /* GraphQL */ `
+  query IssuesByPr($url: String!, $first: Int!, $after: String) {
+    attachmentsForURL(url: $url, first: $first, after: $after, includeArchived: false) {
+      nodes {
+        attachmentId: id
+        issue {
+          id
+          identifier
+          title
+          team {
+            key
+          }
+          state {
+            name
+          }
+          archivedAt
+          trashed
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;
+
 export const ISSUE_ARCHIVE = /* GraphQL */ `
   mutation IssueArchive($id: String!, $trash: Boolean) {
     issueArchive(id: $id, trash: $trash) {
