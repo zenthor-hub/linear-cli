@@ -191,6 +191,19 @@ Run `linear view issues VIEW_UUID --json` for Issue views or `linear view projec
 
 Linear applies the saved filters and API ordering, which may differ from app sorting. Team views include subteam projects and exclude subteam issues by default.
 
+## Initiatives
+
+```bash
+linear initiative list --limit 25 --json
+linear initiative get "Platform reliability" --json
+linear initiative projects INITIATIVE_UUID --json
+linear initiative projects INITIATIVE_UUID --include-sub-initiatives --json
+```
+
+Use a UUID or an exact, unique name. Read `targetDate` with `targetDateResolution` to preserve date precision. Projects default to direct membership. Add `--include-sub-initiatives` to include projects from sub-initiatives. The JSON field `includeSubInitiatives` shows the selected scope.
+
+List and projects return up to 50 rows by default. Change this with `--limit N`. When `pageInfo.hasNextPage` is true, repeat the command with `--after` set to `pageInfo.endCursor`, keeping the profile, initiative and scope unchanged.
+
 ## Project planning
 
 ```bash

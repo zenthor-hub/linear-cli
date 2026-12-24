@@ -240,6 +240,19 @@ Use a UUID or an exact, unique name. Linear's view list and name lookup include 
 
 Linear evaluates the saved filters with the current profile's permissions. Team views exclude subteam issues and include subteam projects by default. Results use API pagination order (createdAt), which can differ from the app's sorting and grouping. List and result commands default to 50 rows. When `pageInfo.hasNextPage` is true, repeat the command with `--after` set to `pageInfo.endCursor`.
 
+### Initiatives
+
+```bash
+linear initiative list --limit 25 --json
+linear initiative get "Platform reliability" --json
+linear initiative projects INITIATIVE_UUID --json
+linear initiative projects INITIATIVE_UUID --include-sub-initiatives --json
+```
+
+Use a UUID or an exact, unique name. Read `targetDate` with `targetDateResolution` to preserve date precision. Projects default to direct membership. Add `--include-sub-initiatives` to include projects from sub-initiatives. The JSON field `includeSubInitiatives` shows the selected scope.
+
+List and projects return up to 50 rows by default. Change this with `--limit N`. When `pageInfo.hasNextPage` is true, repeat the command with `--after` set to `pageInfo.endCursor`, keeping the profile, initiative and scope unchanged.
+
 ### Coverage note
 
 This CLI is intentionally **not** a full Linear API client. Linear’s public schema exposes hundreds of queries/mutations (initiatives, customers, releases, integrations, etc.). Inbox notifications (`linear notification`) and Linear Docs (`linear doc`) are curated surfaces; everything else should use `linear-admin gql`. Mutations default to dry-run and require `--apply`.
