@@ -437,3 +437,5 @@ Run the full gate before committing:
 ```bash
 bun run verify
 ```
+
+The gate verifies the pinned SDK schema even with schema overrides set. Run `bun run schema:compare <full-linear/linear-commit-sha>` separately for advisory drift. Inspect the failed document count even on exit 0. Exit 2 means the check was incomplete.

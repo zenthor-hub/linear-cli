@@ -1,58 +1,14 @@
 #!/usr/bin/env bun
-/**
- * Validate hand-written GraphQL documents in src/graphql/documents.ts against
- * the published Linear GraphQL schema.
- *
- * Downloads `packages/sdk/src/schema.graphql` from the pinned linear/linear
- * commit in LINEAR_SCHEMA_REF when SCHEMA_PATH is unset. LINEAR_SCHEMA_URL
- * still replaces that URL. Bump instructions are in README.md.
- */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildASTSchema, parse, validate } from "graphql";
 
+import { loadSchemaSource, loadUpstreamSchema } from "./schema-source.ts";
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DOCUMENTS_PATH = path.join(ROOT, "src/graphql/documents.ts");
-const DEFAULT_CACHE = path.join(ROOT, ".cache/linear-schema.graphql");
-
-/**
- * Commit of https://github.com/linear/linear that `schema:check` validates against.
- * This is the only schema pin. Replace it with a full 40-character SHA.
- */
-const LINEAR_SCHEMA_REF = "618a737a4e6aa279b7853c650f79f209a5142bbc";
-
-const SCHEMA_URL =
-  process.env.LINEAR_SCHEMA_URL ??
-  `https://raw.githubusercontent.com/linear/linear/${LINEAR_SCHEMA_REF}/packages/sdk/src/schema.graphql`;
-
-async function loadSchemaSource(): Promise<string> {
-  const explicit = process.env.SCHEMA_PATH?.trim();
-  if (explicit) {
-    return readFile(explicit, "utf8");
-  }
-
-  const cachePath = process.env.LINEAR_SCHEMA_CACHE?.trim() || DEFAULT_CACHE;
-  try {
-    const cached = await readFile(cachePath, "utf8");
-    if (cached.length > 1000) return cached;
-  } catch {
-    // download below
-  }
-
-  const response = await fetch(SCHEMA_URL);
-  if (!response.ok) {
-    throw new Error(`Failed to download Linear schema (${SCHEMA_URL}): HTTP ${response.status}`);
-  }
-  if (!process.env.LINEAR_SCHEMA_URL?.trim()) {
-    console.log(`Downloaded Linear schema ${LINEAR_SCHEMA_REF}`);
-  }
-  const text = await response.text();
-  await mkdir(path.dirname(cachePath), { recursive: true });
-  await writeFile(cachePath, text, "utf8");
-  return text;
-}
 
 type FragmentMap = Map<string, string>;
 
@@ -96,7 +52,14 @@ function extractOperations(source: string): Array<{ name: string; body: string }
 }
 
 async function main(): Promise<void> {
-  const schemaSource = await loadSchemaSource();
+  const [mode, ref, extra] = process.argv.slice(2);
+  const advisory = mode === "--upstream";
+  if (extra || (advisory ? !ref : ref || (mode && mode !== "--pinned"))) {
+    throw new Error("Expected --pinned or --upstream <commit SHA>");
+  }
+  const schemaSource = advisory
+    ? await loadUpstreamSchema(ref ?? "")
+    : await loadSchemaSource(ROOT, mode === "--pinned" ? {} : process.env);
   const schema = buildASTSchema(parse(schemaSource));
   const documentsSource = await readFile(DOCUMENTS_PATH, "utf8");
   const documents = extractOperations(documentsSource);
@@ -136,7 +99,10 @@ async function main(): Promise<void> {
   }
 
   console.log(`\nValidated ${documents.length} documents; ${failures} failed.`);
-  if (failures > 0) process.exit(1);
+  if (failures > 0 && !advisory) process.exitCode = 1;
 }
 
-await main();
+main().catch((error: unknown) => {
+  console.error("Schema check incomplete:", error instanceof Error ? error.message : String(error));
+  process.exitCode = 2;
+});

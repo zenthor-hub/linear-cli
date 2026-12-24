@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 
 import { buildASTSchema, parse, validate, type DocumentNode } from "graphql";
 
 import { ConfigError } from "../errors.ts";
+import { readPinnedSchema, schemaCachePath, SCHEMA_PIN } from "./schema-pin.ts";
 
 export type GraphqlOperationType = "query" | "mutation" | "subscription";
 
@@ -58,15 +58,17 @@ export function parseGraphqlDocument(source: string): {
 }
 
 async function loadConfiguredSchema(schemaPath?: string) {
-  let configuredPath =
+  const configuredPath =
     schemaPath?.trim() ||
     process.env.LINEAR_SCHEMA_PATH?.trim() ||
     process.env.SCHEMA_PATH?.trim() ||
     process.env.LINEAR_SCHEMA_CACHE?.trim();
-  let source: string;
+  let source: string | null;
   if (!configuredPath) {
-    configuredPath = resolve(process.cwd(), ".cache/linear-schema.graphql");
-    source = await readFile(configuredPath, "utf8").catch(() => "");
+    const cache = schemaCachePath(process.cwd(), SCHEMA_PIN.ref);
+    source = await readPinnedSchema(cache, SCHEMA_PIN).catch((error: Error) => {
+      throw new ConfigError(`Could not validate ${cache}: ${error.message}`);
+    });
     if (!source) return null;
   } else {
     source = await readFile(configuredPath, "utf8").catch(() => {
@@ -84,7 +86,7 @@ async function loadConfiguredSchema(schemaPath?: string) {
 
 /**
  * Validate syntax always and validate against a configured schema or the
- * repository's cached `.cache/linear-schema.graphql` when it is available.
+ * repository's verified schema cache when it is available.
  */
 export async function validateGraphqlDocument(
   source: string,
