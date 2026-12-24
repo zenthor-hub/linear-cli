@@ -1293,6 +1293,59 @@ export interface ProjectUpdatesResult {
   };
 }
 
+interface DependencyEndpoint {
+  id: string;
+  name: string;
+  archivedAt: string | null;
+}
+
+export interface ProjectRelation {
+  id: string;
+  type: string;
+  archivedAt: string | null;
+  anchorType: string;
+  relatedAnchorType: string;
+  project: DependencyEndpoint & { url: string };
+  relatedProject: DependencyEndpoint & { url: string };
+  projectMilestone: DependencyEndpoint | null;
+  relatedProjectMilestone: DependencyEndpoint | null;
+}
+
+const PROJECT_RELATION_FIELDS = /* GraphQL */ `
+  nodes {
+    id type archivedAt anchorType relatedAnchorType
+    project { id name url archivedAt }
+    relatedProject { id name url archivedAt }
+    projectMilestone { id name archivedAt }
+    relatedProjectMilestone { id name archivedAt }
+  }
+  pageInfo { hasNextPage endCursor }
+`;
+
+export const PROJECT_INCOMING_QUERY = /* GraphQL */ `
+  query ProjectIncoming($id: String!, $first: Int!, $after: String, $includeArchived: Boolean!) {
+    project(id: $id) {
+      id
+      archivedAt
+      dependencies: inverseRelations(first: $first, after: $after, includeArchived: $includeArchived) {
+        ${PROJECT_RELATION_FIELDS}
+      }
+    }
+  }
+`;
+
+export const PROJECT_OUTGOING_QUERY = /* GraphQL */ `
+  query ProjectOutgoing($id: String!, $first: Int!, $after: String, $includeArchived: Boolean!) {
+    project(id: $id) {
+      id
+      archivedAt
+      dependencies: relations(first: $first, after: $after, includeArchived: $includeArchived) {
+        ${PROJECT_RELATION_FIELDS}
+      }
+    }
+  }
+`;
+
 const CYCLE_FIELDS = /* GraphQL */ `
   id
   name
