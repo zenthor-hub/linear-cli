@@ -295,12 +295,13 @@ describe("offline issue workflow execution", () => {
     );
   });
 
-  test("searchIssues defaults to a bounded limit and supports full-text query", async () => {
+  test("searchIssues bounds the full-text query at the requested limit", async () => {
     await withMockGraphql(
       [
         {
           searchIssues: {
-            nodes: [issueNode(), issueNode({ id: "i2", identifier: "STU-124", number: 124 })],
+            nodes: [issueNode()],
+            edges: [{ cursor: "c1" }],
             pageInfo: { hasNextPage: true, endCursor: "c1" },
           },
         },
@@ -311,6 +312,7 @@ describe("offline issue workflow execution", () => {
         expect(issues).toHaveLength(1);
         expect(issues[0]?.identifier).toBe("STU-123");
         expect(requests[0]?.query).toContain("searchIssues");
+        expect(requests[0]?.variables.first).toBe(1);
         expect(requests[0]?.variables.term).toBe("export flow");
       },
     );

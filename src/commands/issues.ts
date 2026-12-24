@@ -15,8 +15,6 @@ import {
   ISSUE_RELATION_DELETE,
   ISSUE_UNARCHIVE,
   ISSUE_UPDATE,
-  ISSUES_QUERY,
-  SEARCH_ISSUES_QUERY,
   WORKFLOW_STATES_QUERY,
   type CommentCreateResult,
   type Cycle,
@@ -36,7 +34,6 @@ import {
   type IssueUpdateResult,
   type IssuesResult,
   type ProjectReference,
-  type SearchIssuesResult,
   type Team,
   type User,
   type WorkflowState,
@@ -44,6 +41,13 @@ import {
 } from "../graphql/documents.ts";
 import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
 import { resolveCycle } from "./cycles.ts";
+import {
+  fetchIssueSearch,
+  resolveSearchFilters,
+  searchFilters,
+  type IssueSearchFilters,
+  type IssueSearchHit,
+} from "./issue-search.ts";
 import { resolveLabels } from "./labels.ts";
 import { resolveMilestone } from "./milestones.ts";
 import { resolveProject, resolveProjectReference } from "./projects.ts";
@@ -138,7 +142,9 @@ export interface IssueCreateOptions extends IssueCommandOptions {
   apply?: boolean;
 }
 
-export interface IssueSearchOptions extends IssueCommandOptions {
+export type { IssueSearchFilters };
+
+export interface IssueSearchOptions extends IssueCommandOptions, IssueSearchFilters {
   team?: string;
   state?: string;
   assignee?: string;
@@ -308,12 +314,12 @@ async function resolveParentForCreate(
 ): Promise<IssueSummary | undefined> {
   if (parentRef === undefined) return undefined;
   if (["none", "null"].includes(parentRef.trim().toLowerCase())) {
-    throw new ConfigError("--parent none is only valid for issue update.");
+    throw new ConfigError("Omit --parent to create a top-level issue.");
   }
   return getIssue(parentRef, opts);
 }
 
-async function resolveParentForUpdate(
+async function resolveNullableParent(
   parentRef: string | undefined,
   opts: IssueCommandOptions,
 ): Promise<IssueSummary | null | undefined> {
@@ -336,14 +342,21 @@ async function resolveProjectForUpdate(
   return resolveProject(projectRef, team, opts);
 }
 
-export async function searchIssues(options: IssueSearchOptions): Promise<IssueSummary[]> {
+export async function searchIssues(options: IssueSearchOptions): Promise<IssueSearchHit[]> {
+  return (await searchIssuePage(options)).nodes;
+}
+
+export async function searchIssuePage(options: IssueSearchOptions) {
   const limit = parseLimit(options.limit);
-  const filter: Record<string, unknown> = {};
+  const filter = searchFilters(options);
   let team: Team | undefined;
   if (options.team) {
     team = await resolveTeam(options.team, options);
     filter.team = { key: { eq: team.key } };
   }
+  await resolveSearchFilters(options, team, filter);
+  const parent = await resolveNullableParent(options.parent, options);
+  if (parent !== undefined) filter.parent = parent ? { id: { eq: parent.id } } : { null: true };
   if (options.state) {
     if (!team) throw new ConfigError("--state requires --team so the state name can be resolved.");
     const state = await resolveState(options.state, team, options);
@@ -387,27 +400,11 @@ export async function searchIssues(options: IssueSearchOptions): Promise<IssueSu
   };
 
   if (options.query?.trim()) {
-    return fetchNodes<IssueSummary, SearchIssuesResult>(
-      SEARCH_ISSUES_QUERY,
-      (data) => data.searchIssues,
-      creds,
-      {
-        ...variables,
-        term: options.query.trim(),
-        teamId: team?.id,
-        includeComments: options.includeComments ?? false,
-      },
-      { limit },
-    );
+    variables.term = options.query.trim();
+    variables.teamId = team?.id;
+    variables.includeComments = options.includeComments ?? false;
   }
-
-  return fetchNodes<IssueSummary, IssuesResult>(
-    ISSUES_QUERY,
-    (data) => data.issues,
-    creds,
-    variables,
-    { limit },
-  );
+  return fetchIssueSearch(options, variables, limit, creds);
 }
 
 function plannedChange(from: unknown, to: unknown): { from: unknown; to: unknown } | undefined {
@@ -517,7 +514,7 @@ async function resolveUpdateFields(issue: IssueSummary, options: IssueUpdateOpti
     addLabels: await resolveLabels(options.addLabel, nextTeam, options),
     removeLabels: await resolveLabels(options.removeLabel, nextTeam, options),
     priority: parsePriority(options.priority),
-    parent: await resolveParentForUpdate(options.parent, options),
+    parent: await resolveNullableParent(options.parent, options),
     project: await resolveProjectForUpdate(options.project, nextTeam, options),
     cycle: await resolveCycleForTeam(options.cycle, nextTeam, options),
     dueDate: parseDueDate(options.dueDate),
@@ -922,12 +919,14 @@ export function formatIssue(issue: IssueSummary): string {
     `Parent: ${parent}`,
     `Children: ${children}`,
     `Labels: ${labels}`,
+    `Branch: ${issue.branchName}`,
+    `Previous identifiers: ${issue.previousIdentifiers.join(", ") || "(none)"}`,
     `URL: ${issue.url}`,
     issue.description ? `Description:\n${issue.description}` : "Description: (none)",
   ].join("\n");
 }
 
-export function formatIssuesList(issues: IssueSummary[]): {
+export function formatIssuesList(issues: IssueSearchHit[]): {
   rows: Record<string, unknown>[];
   columns: string[];
 } {
@@ -940,8 +939,18 @@ export function formatIssuesList(issues: IssueSummary[]): {
       assignee: issue.assignee?.email ?? "",
       priority: issue.priorityLabel,
       project: issue.project?.name ?? "",
+      blockedBy: issue.dependencies?.blockedBy.map((peer) => peer.identifier).join(", "),
+      blocks: issue.dependencies?.blocks.map((peer) => peer.identifier).join(", "),
     })),
-    columns: ["id", "title", "state", "assignee", "priority", "project"],
+    columns: [
+      "id",
+      "title",
+      "state",
+      "assignee",
+      "priority",
+      "project",
+      ...(issues.some((issue) => issue.dependencies) ? ["blockedBy", "blocks"] : []),
+    ],
   };
   if (issues.some((issue) => issue.projectMilestone)) table.columns.push("milestone");
   return table;

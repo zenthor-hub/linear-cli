@@ -66,14 +66,29 @@ Relevant docs:
 
 ## Command Surface
 
+### Find an issue and its linked changes
+
+Both `issue get` and `issue attachments` accept an identifier, UUID, HTTPS Linear issue URL or `--branch <name>`. Use one at a time. URL lookup checks the workspace against the selected account and requires the current issue identifier. After a team move, use the new URL, UUID or linked Git branch. Branch lookup uses Linear’s Git integration. URL and branch lookups exclude archived issues. `issue get` shows the current identifier, branch and any `previousIdentifiers` from team moves.
+
+`issue attachments` lists attachment IDs, source types, creation times and canonical GitHub PR links. It omits other URLs, query strings, fragments, titles and integration metadata. Use `--github-prs` to filter before applying `--limit` (default 50). If `data.hasMore` is true, raise the limit to see more matches. A link alone cannot establish whether a PR merged or a change deployed.
+
+### Command examples
+
 Daily issue workflow:
 
 ```bash
 linear auth login
 linear auth whoami
 linear issue get STU-123
+linear issue get https://linear.app/acme/issue/STU-123/fix-export
+linear issue get --branch dev/stu-123-fix-export --json
+linear issue attachments STU-123 --limit 25 --json
+linear issue attachments --branch dev/stu-123-fix-export --github-prs --json
 linear issue search --team STU --state "In Progress" --limit 25
 linear issue search --query "export flow" --team STU
+linear issue search --team STU --priority urgent --label bug --cycle active --json
+linear issue search --state-type unstarted --unblocked --include-dependencies --json
+linear issue search --parent STU-993 --due-before 2026-03-01 --updated-since 2026-02-01 --json
 linear issue search --project Transcriptor --limit 25
 linear issue update STU-123 --state Done --assignee me
 linear issue update STU-123 --project Transcriptor --cycle active --due-date 2026-03-01
@@ -163,6 +178,12 @@ linear-admin users list --include-archived
 ```
 
 Use `linear` for tickets. Use `linear-admin` for workspace/admin tasks. Keep raw GraphQL available under `linear-admin` as an escape hatch so one-off admin work does not force a permanent command.
+
+### Issue search
+
+Combine filters with or without `--query`. Use `--blocked` for issues with open blockers and `--blocking` for issues blocking open work. `--unblocked` only checks for the absence of open blockers. Pair it with `--state-type` to select a workflow stage across teams. `--include-dependencies` lists open issues in each direction as `dependencies.blockedBy` and `dependencies.blocks`.
+
+JSON keeps the issue array in `data`. If `pageInfo.hasNextPage` is true, repeat the search with `--after <pageInfo.endCursor>` to check more candidates. Check `children.pageInfo` and `labels.pageInfo` on each issue to see whether either list extends past 50 entries.
 
 ### Coverage note
 

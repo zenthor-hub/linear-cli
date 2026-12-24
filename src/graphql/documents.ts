@@ -1,3 +1,5 @@
+import type { Connection } from "./paginate.ts";
+
 export const VIEWER_QUERY = /* GraphQL */ `
   query Viewer {
     viewer {
@@ -300,6 +302,7 @@ export interface IssueSummary {
   priorityLabel: string;
   url: string;
   branchName: string;
+  previousIdentifiers: string[];
   createdAt: string;
   updatedAt: string;
   dueDate: string | null;
@@ -307,16 +310,12 @@ export interface IssueSummary {
   team: { id: string; key: string; name: string };
   state: { id: string; name: string; type: string };
   assignee: { id: string; name: string; email: string } | null;
-  labels: {
-    nodes: Array<{ id: string; name: string; color: string }>;
-  };
+  labels: Connection<{ id: string; name: string; color: string }>;
   project: { id: string; name: string } | null;
   projectMilestone: { id: string; name: string } | null;
   parent: { id: string; identifier: string; title: string; url: string } | null;
   cycle: { id: string; name: string | null; number: number } | null;
-  children: {
-    nodes: Array<{ id: string; identifier: string; title: string }>;
-  };
+  children: Connection<{ id: string; identifier: string; title: string }>;
 }
 
 const ISSUE_FIELDS = /* GraphQL */ `
@@ -329,6 +328,7 @@ const ISSUE_FIELDS = /* GraphQL */ `
   priorityLabel
   url
   branchName
+  previousIdentifiers
   createdAt
   updatedAt
   dueDate
@@ -336,12 +336,12 @@ const ISSUE_FIELDS = /* GraphQL */ `
   team { id key name }
   state { id name type }
   assignee { id name email }
-  labels(first: 50) { nodes { id name color } }
+  labels(first: 50) { nodes { id name color } pageInfo { hasNextPage endCursor } }
   project { id name }
   projectMilestone { id name }
   parent { id identifier title url }
   cycle { id name number }
-  children(first: 50) { nodes { id identifier title } }
+  children(first: 50) { nodes { id identifier title } pageInfo { hasNextPage endCursor } }
 `;
 
 export const ISSUE_BY_ID_QUERY = /* GraphQL */ `
@@ -368,16 +368,65 @@ export const ISSUE_BY_IDENTIFIER_QUERY = /* GraphQL */ `
 `;
 
 export interface IssuesResult {
-  issues: {
-    nodes: IssueSummary[];
-    pageInfo: { hasNextPage: boolean; endCursor: string | null };
-  };
+  issues: Connection<IssueSummary>;
 }
 
+export interface DependencyIssue {
+  id: string;
+  identifier: string;
+  title: string;
+  state: IssueSummary["state"];
+  archivedAt: string | null;
+}
+
+export type DependencyConnection = Connection<{ type: string; peer: DependencyIssue }>;
+
+export interface DependencyFields {
+  inverseRelations?: DependencyConnection;
+  relations?: DependencyConnection;
+}
+
+const DEPENDENCY_ISSUE_FIELDS = /* GraphQL */ `
+  id identifier title archivedAt state { id name type }
+`;
+
+const INCOMING_DEPENDENCIES = /* GraphQL */ `
+  nodes { type peer: issue { ${DEPENDENCY_ISSUE_FIELDS} } }
+  pageInfo { hasNextPage endCursor }
+`;
+
+const OUTGOING_DEPENDENCIES = /* GraphQL */ `
+  nodes { type peer: relatedIssue { ${DEPENDENCY_ISSUE_FIELDS} } }
+  pageInfo { hasNextPage endCursor }
+`;
+
+export const ISSUE_DEPENDENCY_PAGE_QUERY = /* GraphQL */ `
+  query IssueDependencyPage($id: String!, $after: String!, $incoming: Boolean!) {
+    issue(id: $id) {
+      inverseRelations(first: 50, after: $after) @include(if: $incoming) { ${INCOMING_DEPENDENCIES} }
+      relations(first: 50, after: $after) @skip(if: $incoming) { ${OUTGOING_DEPENDENCIES} }
+    }
+  }
+`;
+
+const ISSUE_SEARCH_FIELDS = /* GraphQL */ `
+  ${ISSUE_FIELDS}
+  inverseRelations(first: 10) @include(if: $incoming) { ${INCOMING_DEPENDENCIES} }
+  relations(first: 10) @include(if: $outgoing) { ${OUTGOING_DEPENDENCIES} }
+`;
+
 export const ISSUES_QUERY = /* GraphQL */ `
-  query Issues($after: String, $filter: IssueFilter, $includeArchived: Boolean) {
-    issues(first: 50, after: $after, filter: $filter, includeArchived: $includeArchived) {
-      nodes { ${ISSUE_FIELDS} }
+  query Issues(
+    $first: Int!
+    $after: String
+    $filter: IssueFilter
+    $includeArchived: Boolean
+    $incoming: Boolean!
+    $outgoing: Boolean!
+  ) {
+    issues(first: $first, after: $after, filter: $filter, includeArchived: $includeArchived) {
+      nodes { ${ISSUE_SEARCH_FIELDS} }
+      edges { cursor }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -386,14 +435,17 @@ export const ISSUES_QUERY = /* GraphQL */ `
 export const SEARCH_ISSUES_QUERY = /* GraphQL */ `
   query SearchIssues(
     $term: String!
+    $first: Int!
     $after: String
     $filter: IssueFilter
     $includeArchived: Boolean
     $teamId: String
     $includeComments: Boolean
+    $incoming: Boolean!
+    $outgoing: Boolean!
   ) {
     searchIssues(
-      first: 50
+      first: $first
       after: $after
       term: $term
       filter: $filter
@@ -401,17 +453,19 @@ export const SEARCH_ISSUES_QUERY = /* GraphQL */ `
       teamId: $teamId
       includeComments: $includeComments
     ) {
-      nodes { ${ISSUE_FIELDS} }
+      nodes { ${ISSUE_SEARCH_FIELDS} }
+      edges { cursor }
       pageInfo { hasNextPage endCursor }
     }
   }
 `;
 
+export interface IssueSearchConnection extends Connection<IssueSummary & DependencyFields> {
+  edges: { cursor: string }[];
+}
+
 export interface SearchIssuesResult {
-  searchIssues: {
-    nodes: IssueSummary[];
-    pageInfo: { hasNextPage: boolean; endCursor: string | null };
-  };
+  searchIssues: IssueSearchConnection;
 }
 
 export const ISSUE_UPDATE = /* GraphQL */ `
@@ -438,6 +492,54 @@ export const ISSUE_CREATE = /* GraphQL */ `
 
 export interface IssueCreateResult {
   issueCreate: { success: boolean; issue: IssueSummary };
+}
+
+export const ISSUE_BY_BRANCH_QUERY = /* GraphQL */ `
+  query IssueByBranch($branchName: String!) {
+    issueVcsBranchSearch(branchName: $branchName) {
+      id
+      identifier
+      archivedAt
+      trashed
+    }
+  }
+`;
+
+export interface IssueByBranchResult {
+  issueVcsBranchSearch: {
+    id: string;
+    identifier: string;
+    archivedAt: string | null;
+    trashed: boolean | null;
+  } | null;
+}
+
+export const ISSUE_ATTACHMENTS_QUERY = /* GraphQL */ `
+  query IssueAttachments($id: String!, $after: String) {
+    issue(id: $id) {
+      attachments(first: 50, after: $after, includeArchived: false) {
+        nodes {
+          id
+          createdAt
+          sourceType
+          url
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+
+export interface IssueAttachmentsResult {
+  issue: {
+    attachments: {
+      nodes: Array<{ id: string; createdAt: string; sourceType: string | null; url: string }>;
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    };
+  } | null;
 }
 
 export const ISSUE_ARCHIVE = /* GraphQL */ `

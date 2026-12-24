@@ -9,6 +9,11 @@ import { addGlobalOptions, collect, globals, run } from "./cli/shared.ts";
 import { DEFAULT_LINEAR_SCOPE } from "./commands/auth.ts";
 import { formatCyclesList, listCycles } from "./commands/cycles.ts";
 import {
+  formatIssueAttachments,
+  getIssueForRead,
+  listIssueAttachments,
+} from "./commands/issue-links.ts";
+import {
   archiveIssue,
   commentOnIssue,
   createIssue,
@@ -19,13 +24,13 @@ import {
   formatIssuesList,
   formatRelationsList,
   formatStatesList,
-  getIssue,
   listIssueComments,
   listIssueRelations,
   listStates,
-  searchIssues,
+  searchIssuePage,
   unarchiveIssue,
   updateIssue,
+  type IssueSearchFilters,
 } from "./commands/issues.ts";
 import { createLabel, formatLabelsList, listLabels } from "./commands/labels.ts";
 import {
@@ -43,7 +48,7 @@ import {
   type ProjectUpdateOptions,
 } from "./commands/projects.ts";
 import { ConfigError } from "./errors.ts";
-import { renderTable } from "./output/format.ts";
+import { renderTable, successEnvelope } from "./output/format.ts";
 
 const program = new Command();
 
@@ -57,11 +62,33 @@ const issue = program.command("issue").description("Issue workflow commands");
 
 issue
   .command("get")
-  .description("Get an issue by identifier (STU-123) or UUID")
-  .argument("<issue>", "issue identifier or UUID")
-  .action(async function (this: Command, ref: string) {
+  .description("Get an issue by identifier, UUID, Linear URL or Git branch")
+  .argument("[issue]", "issue identifier, UUID or Linear issue URL")
+  .option("--branch <name>", "look up a Git branch instead of supplying an issue")
+  .action(async function (this: Command, ref: string | undefined, opts: { branch?: string }) {
     const g = globals(this);
-    await run("issue.get", g, () => getIssue(ref, { debug: g.debug }), formatIssue);
+    await run("issue.get", g, () => getIssueForRead(ref, { ...opts, debug: g.debug }), formatIssue);
+  });
+
+issue
+  .command("attachments")
+  .description("List issue attachments and linked GitHub pull requests")
+  .argument("[issue]", "issue identifier, UUID or Linear issue URL")
+  .option("--branch <name>", "look up a Git branch instead of supplying an issue")
+  .option("--github-prs", "only show links to GitHub pull requests")
+  .option("--limit <n>", "max matching attachments to return (default 50)", (v) => Number(v))
+  .action(async function (
+    this: Command,
+    ref: string | undefined,
+    opts: { branch?: string; githubPrs?: boolean; limit?: number },
+  ) {
+    const g = globals(this);
+    await run(
+      "issue.attachments",
+      g,
+      () => listIssueAttachments(ref, { ...opts, debug: g.debug }),
+      formatIssueAttachments,
+    );
   });
 
 issue
@@ -76,12 +103,26 @@ issue
     "milestone name or ID within --project, or none for unassigned",
   )
   .option("--query <term>", "full-text search term (Linear searchIssues)")
+  .option("--priority <priority>", "none, urgent, high, normal, low, or 0-4")
+  .option("--label <label>", "require this label name/ID (repeat for all)", collect, [])
+  .option("--cycle <cycle>", "name/number/ID/active/next with --team, or none")
+  .option("--parent <issue>", "parent identifier/ID, or none for top-level issues")
+  .option("--state-type <type>", "workflow type across teams (repeat for any)", collect, [])
+  .option("--due-from <date>", "due on or after YYYY-MM-DD")
+  .option("--due-before <date>", "due before YYYY-MM-DD")
+  .option("--updated-since <time>", "updated at or after a UTC date or ISO timestamp")
+  .option("--updated-before <time>", "updated before a UTC date or ISO timestamp")
+  .option("--blocked", "has an open blocker")
+  .option("--unblocked", "has no open blocker, regardless of workflow state")
+  .option("--blocking", "blocks an open issue")
+  .option("--include-dependencies", "show open blockers and issues blocked by each result")
+  .option("--after <cursor>", "continue the same search after pageInfo.endCursor")
   .option("--include-archived", "include archived issues")
   .option("--include-comments", "include comment bodies in full-text search")
   .option("--limit <n>", "max results to return (default 50)", (v) => Number(v))
   .action(async function (
     this: Command,
-    opts: {
+    opts: IssueSearchFilters & {
       team?: string;
       state?: string;
       assignee?: string;
@@ -97,11 +138,15 @@ issue
     await run(
       "issue.search",
       g,
-      () => searchIssues({ ...opts, debug: g.debug }),
-      (data) => {
-        const { rows, columns } = formatIssuesList(data);
-        return renderTable(rows, columns);
+      () => searchIssuePage({ ...opts, debug: g.debug }),
+      ({ nodes, pageInfo }) => {
+        const { rows, columns } = formatIssuesList(nodes);
+        const more = pageInfo.hasNextPage
+          ? `\nMore candidates available. Continue with --after ${pageInfo.endCursor}`
+          : "";
+        return renderTable(rows, columns) + more;
       },
+      (operation, { nodes, pageInfo }) => ({ ...successEnvelope(operation, nodes), pageInfo }),
     );
   });
 
