@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-24
+
+### Added
+
+- Find issues linked to a GitHub pull request with `issue by-pr <url>`. Results are paginated by visible attachment, so an issue can appear more than once.
+- Filter `issue search` by delegate, SLA status and active or expired snoozes. Issue details and search results now include SLA and snooze timestamps.
+- Add or remove labels with `issue batch-update --add-label` and `--remove-label`. Review the complete label sets before applying. To switch single-select labels, remove the existing label in a separate reviewed batch first.
+- Discover initiatives with `initiative list` and `initiative get`. Use `initiative projects` for direct projects or add `--include-sub-initiatives` to include projects from sub-initiatives.
+
+### Changed
+
+- Regenerate saved `issue batch-update` previews after upgrading. Each row now records label IDs, even when the update only changes other fields.
+
+### Fixed
+
+- A failed authentication check no longer causes the CLI to resend a mutation. Later requests in the same operation can reuse credentials refreshed by a successful read.
+- Issue searches, blocker scans, project lists and project dependency lists reject invalid pagination and repeated continuation cursors. Incomplete blocker scans can no longer make an issue appear unblocked.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added
@@ -123,6 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release: issue workflows (including project assignment and parent issues), OAuth login, admin commands, and a raw GraphQL escape hatch.
 - Agent skills, trust and contribution docs, and an npm publish workflow with provenance.
 
+[0.6.0]: https://github.com/zenthor-hub/linear-cli/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/zenthor-hub/linear-cli/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/zenthor-hub/linear-cli/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/zenthor-hub/linear-cli/compare/v0.2.0...v0.3.0
