@@ -591,7 +591,7 @@ project
   .option("--team <team>", "filter to projects accessible by team key/name/ID")
   .option("--name <text>", "match part of the name, ignoring case")
   .option("--lead <user>", "lead email, name, ID or me")
-  .option("--status <status>", "project status name, type or ID")
+  .option("--status <status>", "unique status name, type or ID (use project statuses for IDs)")
   .option("--health <health>", "onTrack, atRisk, offTrack, outdated or noUpdate")
   .option("--priority <priority>", "priority label or 0-4")
   .option("--start-from <date>", "start on or after YYYY-MM-DD")

@@ -191,7 +191,7 @@ linear project list --health outdated --target-from 2027-01-01 --target-to 2027-
 linear project list --violated-dependencies --json
 ```
 
-Combine a case-insensitive partial name, lead (name, email, ID or `me`), status (name, type or ID) and priority. Use `--health` with `onTrack`, `atRisk`, `offTrack`, `outdated` or `noUpdate`. Linear accounts for update age when filtering. The returned `health` is the last reported value and can be stale.
+Combine a case-insensitive partial name, lead (name, email, ID or `me`), status and priority. A status name or type must match exactly one status. If several share a type, use an ID from `project statuses`. Use `--health` with `onTrack`, `atRisk`, `offTrack`, `outdated` or `noUpdate`. Linear accounts for update age when filtering. The returned `health` is the last reported value and can be stale.
 
 Use inclusive YYYY-MM-DD bounds with `--start-from`, `--start-to`, `--target-from` and `--target-to`. Read `startDateResolution` and `targetDateResolution` alongside the dates for broader periods such as months or quarters.
 
