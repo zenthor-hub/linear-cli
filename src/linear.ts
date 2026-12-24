@@ -8,6 +8,11 @@ import { addGlobalOptions, collect, globals, run } from "./cli/shared.ts";
 import { DEFAULT_LINEAR_SCOPE } from "./commands/auth.ts";
 import { formatCyclesList, listCycles } from "./commands/cycles.ts";
 import {
+  formatIssueAttachments,
+  getIssueForRead,
+  listIssueAttachments,
+} from "./commands/issue-links.ts";
+import {
   archiveIssue,
   commentOnIssue,
   createIssue,
@@ -18,7 +23,6 @@ import {
   formatIssuesList,
   formatRelationsList,
   formatStatesList,
-  getIssue,
   listIssueComments,
   listIssueRelations,
   listStates,
@@ -55,11 +59,33 @@ const issue = program.command("issue").description("Issue workflow commands");
 
 issue
   .command("get")
-  .description("Get an issue by identifier (STU-123) or UUID")
-  .argument("<issue>", "issue identifier or UUID")
-  .action(async function (this: Command, ref: string) {
+  .description("Get an issue by identifier, UUID, Linear URL or Git branch")
+  .argument("[issue]", "issue identifier, UUID or Linear issue URL")
+  .option("--branch <name>", "look up a Git branch instead of supplying an issue")
+  .action(async function (this: Command, ref: string | undefined, opts: { branch?: string }) {
     const g = globals(this);
-    await run("issue.get", g, () => getIssue(ref, { debug: g.debug }), formatIssue);
+    await run("issue.get", g, () => getIssueForRead(ref, { ...opts, debug: g.debug }), formatIssue);
+  });
+
+issue
+  .command("attachments")
+  .description("List issue attachments and linked GitHub pull requests")
+  .argument("[issue]", "issue identifier, UUID or Linear issue URL")
+  .option("--branch <name>", "look up a Git branch instead of supplying an issue")
+  .option("--github-prs", "only show links to GitHub pull requests")
+  .option("--limit <n>", "max matching attachments to return (default 50)", (v) => Number(v))
+  .action(async function (
+    this: Command,
+    ref: string | undefined,
+    opts: { branch?: string; githubPrs?: boolean; limit?: number },
+  ) {
+    const g = globals(this);
+    await run(
+      "issue.attachments",
+      g,
+      () => listIssueAttachments(ref, { ...opts, debug: g.debug }),
+      formatIssueAttachments,
+    );
   });
 
 issue

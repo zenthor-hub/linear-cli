@@ -857,6 +857,8 @@ export function formatIssue(issue: IssueSummary): string {
     `Parent: ${parent}`,
     `Children: ${children}`,
     `Labels: ${labels}`,
+    `Branch: ${issue.branchName}`,
+    `Previous identifiers: ${issue.previousIdentifiers.join(", ") || "(none)"}`,
     `URL: ${issue.url}`,
     issue.description ? `Description:\n${issue.description}` : "Description: (none)",
   ].join("\n");

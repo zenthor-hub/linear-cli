@@ -83,6 +83,7 @@ export function issueNode(overrides: Record<string, unknown> = {}) {
     priorityLabel: "Normal",
     url: "https://linear.app/mirelo/issue/STU-123/old-title",
     branchName: "stu-123-old-title",
+    previousIdentifiers: [],
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-02T00:00:00.000Z",
     dueDate: null,

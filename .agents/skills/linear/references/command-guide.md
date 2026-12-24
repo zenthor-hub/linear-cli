@@ -59,11 +59,24 @@ linear-admin auth whoami --json
 
 ## Issue Reading
 
-Get an issue by human identifier or UUID:
+Get an issue by current identifier, UUID, Linear issue URL or Git branch:
 
 ```bash
 linear issue get STU-123 --json
+linear issue get https://linear.app/acme/issue/STU-123/fix-export --json
+linear issue get --branch dev/stu-123-fix-export --json
 ```
+
+Use one reference at a time. A URL must match the authenticated workspace’s URL key and contain the current identifier. After a team move, use the new URL, UUID or linked Git branch. Select the corresponding `--profile` explicitly. The CLI ignores the title slug, query and fragment. Branch lookup sends the supplied name to Linear. Both lookups exclude archived issues. Check `data.identifier`, `data.previousIdentifiers` and `data.branchName` after a team move. Use the current identifier for writes.
+
+List attachments or find linked GitHub PRs using the same read-only references:
+
+```bash
+linear issue attachments STU-123 --limit 25 --json
+linear issue attachments --branch dev/stu-123-fix-export --github-prs --json
+```
+
+The command follows attachment pages and returns up to `--limit` matches (default 50). Raise the limit when `data.hasMore` is true. Each item in `data.attachments` has `id`, `sourceType`, `createdAt` and `githubPullRequestUrl`. The last field is null unless the link matches `https://github.com/<owner>/<repo>/pull/<number>`. Query strings, fragments, other URLs, titles and integration metadata are omitted. Verify merge and deployment separately with the repository and deployment provider.
 
 Search issues (structured filters and/or full-text):
 

@@ -292,6 +292,7 @@ export interface IssueSummary {
   priorityLabel: string;
   url: string;
   branchName: string;
+  previousIdentifiers: string[];
   createdAt: string;
   updatedAt: string;
   dueDate: string | null;
@@ -320,6 +321,7 @@ const ISSUE_FIELDS = /* GraphQL */ `
   priorityLabel
   url
   branchName
+  previousIdentifiers
   createdAt
   updatedAt
   dueDate
@@ -428,6 +430,54 @@ export const ISSUE_CREATE = /* GraphQL */ `
 
 export interface IssueCreateResult {
   issueCreate: { success: boolean; issue: IssueSummary };
+}
+
+export const ISSUE_BY_BRANCH_QUERY = /* GraphQL */ `
+  query IssueByBranch($branchName: String!) {
+    issueVcsBranchSearch(branchName: $branchName) {
+      id
+      identifier
+      archivedAt
+      trashed
+    }
+  }
+`;
+
+export interface IssueByBranchResult {
+  issueVcsBranchSearch: {
+    id: string;
+    identifier: string;
+    archivedAt: string | null;
+    trashed: boolean | null;
+  } | null;
+}
+
+export const ISSUE_ATTACHMENTS_QUERY = /* GraphQL */ `
+  query IssueAttachments($id: String!, $after: String) {
+    issue(id: $id) {
+      attachments(first: 50, after: $after, includeArchived: false) {
+        nodes {
+          id
+          createdAt
+          sourceType
+          url
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+
+export interface IssueAttachmentsResult {
+  issue: {
+    attachments: {
+      nodes: Array<{ id: string; createdAt: string; sourceType: string | null; url: string }>;
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    };
+  } | null;
 }
 
 export const ISSUE_ARCHIVE = /* GraphQL */ `
