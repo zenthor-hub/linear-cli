@@ -323,7 +323,7 @@ async function resolveParentForUpdate(
 }
 
 function clearMilestone(ref: string) {
-  return ["none", "null", "clear"].includes(ref.trim().toLowerCase());
+  return ref.trim().toLowerCase() === "none";
 }
 
 async function resolveProjectForUpdate(

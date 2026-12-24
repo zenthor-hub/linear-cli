@@ -343,7 +343,7 @@ async function resolveProjectFields(options: ProjectWriteOptions) {
   const lead =
     options.lead === undefined
       ? undefined
-      : ["none", "null", "clear"].includes(options.lead.trim().toLowerCase())
+      : options.lead.trim().toLowerCase() === "none"
         ? null
         : await resolveUser(options.lead, { debug: options.debug });
   const status =

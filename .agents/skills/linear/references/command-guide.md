@@ -150,7 +150,7 @@ linear issue update STU-123 --milestone none --json
 
 - Resolve the project by name or ID. Add `--team` to disambiguate. Listing defaults to 50 and supports `--include-archived`.
 - Create and update accept `--name`, `--description` or `--description-file PATH|-`, and `--target-date YYYY-MM-DD`. Use `none` to clear the date on update. Names are checked across the project, including archived milestones, ignoring case and surrounding whitespace. After an uncertain write, list milestones before retrying.
-- Use a milestone name or ID in the specified project. Issue updates default to the current project. A change of project clears the old milestone unless you supply a replacement. `--milestone none` clears an assignment on update or finds issues without a milestone on search.
+- Use a milestone name or ID in the specified project. Issue updates default to the current project. A change of project clears the old milestone unless you supply a replacement. `--milestone none` clears an assignment on update or finds issues without a milestone on search. Use the milestone ID for a milestone named `None`.
 
 ## Issue Mutations
 

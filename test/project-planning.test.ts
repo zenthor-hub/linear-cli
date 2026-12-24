@@ -265,6 +265,25 @@ describe("issue milestone references", () => {
     );
   });
 
+  test("resolves literal names Clear and Null instead of removing an assignment", async () => {
+    const milestones = page([
+      { ...beta, id: "m2", name: "Clear" },
+      { ...beta, id: "m3", name: "Null" },
+    ]);
+    await withMockGraphql(
+      [issueLookupResponse(issue), milestones, read, milestones, issueLookupResponse(issue)],
+      async (requests) => {
+        expect((await updateIssue("STU-123", { milestone: "Clear" })).input).toEqual({
+          projectMilestoneId: "m2",
+        });
+        await searchIssues({ project: name, milestone: "Null" });
+        expect(requests[4]?.variables.filter).toMatchObject({
+          projectMilestone: { id: { eq: "m3" } },
+        });
+      },
+    );
+  });
+
   test("refuses ambiguous, missing and out-of-project milestones", async () => {
     await withMockGraphql(
       [
