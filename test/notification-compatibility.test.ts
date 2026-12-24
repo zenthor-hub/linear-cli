@@ -63,6 +63,7 @@ test("list retains filters and pagination after a single compatibility fallback"
       expect(requests[0]?.query).toContain("inboxUrl");
       expect(requests[1]?.variables).toEqual(requests[0]?.variables);
       expect(requests[1]?.query).not.toContain("inboxUrl");
+      expect(requests[1]?.query).toContain("pullRequestId");
       expect(requests[2]?.query).toEqual(requests[1]?.query);
       expect(requests[2]?.variables.after).toBe("next");
     },
