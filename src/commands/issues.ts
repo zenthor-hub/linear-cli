@@ -160,7 +160,7 @@ export const DEFAULT_ISSUE_SEARCH_LIMIT = 50;
 export const ISSUE_RELATION_TYPES = ["blocks", "duplicate", "related", "similar"] as const;
 export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
 
-const ISSUE_IDENTIFIER = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/;
+export const ISSUE_IDENTIFIER = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/;
 const DUE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 async function readOptionalText(
@@ -177,7 +177,7 @@ async function readOptionalText(
   });
 }
 
-function parseDueDate(value: string | undefined): string | null | undefined {
+export function parseDueDate(value: string | undefined): string | null | undefined {
   if (value === undefined) return undefined;
   const normalized = value.trim().toLowerCase();
   if (["none", "null", "clear"].includes(normalized)) return null;
@@ -187,7 +187,7 @@ function parseDueDate(value: string | undefined): string | null | undefined {
   return value.trim();
 }
 
-function parseEstimate(value: string | undefined): number | null | undefined {
+export function parseEstimate(value: string | undefined): number | null | undefined {
   if (value === undefined) return undefined;
   const normalized = value.trim().toLowerCase();
   if (["none", "null", "clear"].includes(normalized)) return null;
