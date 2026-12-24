@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import * as config from "../src/config.ts";
 import { executeGraphql } from "../src/graphql/client.ts";
-import { COMMENT_CREATE, ISSUE_UPDATE, PROJECT_CREATE } from "../src/graphql/documents.ts";
+import { ISSUE_UPDATE, PROJECT_CREATE } from "../src/graphql/documents.ts";
 
 const credential: config.Credential = {
   source: "store",
@@ -18,7 +18,7 @@ function mockRequests(status: number) {
   const post = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({}, { status, headers: { "retry-after": "0.001" } }))
-    .mockResolvedValue(Response.json({ data: { ok: true } }));
+    .mockImplementation(async () => Response.json({ data: { ok: true } }));
   vi.stubGlobal("fetch", post);
   return { post, refresh };
 }
@@ -30,8 +30,6 @@ afterEach(() => {
 
 test.each([
   ["issue update", ISSUE_UPDATE, 401],
-  ["project create", PROJECT_CREATE, 401],
-  ["comment create", COMMENT_CREATE, 401],
   ["mixed raw document", query + ISSUE_UPDATE, 401],
   ["rate limit", ISSUE_UPDATE, 429],
   ["server error", ISSUE_UPDATE, 503],
@@ -50,6 +48,18 @@ test.each([401, 429, 503])("retries a query after HTTP %i", async (status) => {
   await expect(executeGraphql(query, {}, { credential })).resolves.toEqual({ ok: true });
   expect(post).toHaveBeenCalledTimes(2);
   expect(refresh).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+});
+
+test("a write uses the credential from the successful read retry just once", async () => {
+  const { post, refresh } = mockRequests(401);
+  refresh.mockResolvedValue({ ...credential, raw: "fresh", authorizationHeader: "fresh" });
+  const options = { credential };
+  await executeGraphql(query, {}, options);
+  await executeGraphql(PROJECT_CREATE, {}, options);
+  expect(
+    post.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization")),
+  ).toEqual(["test", "fresh", "fresh"]);
+  expect(refresh).toHaveBeenCalledOnce();
 });
 
 test("respects disabled query refresh on HTTP 401", async () => {

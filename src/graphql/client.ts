@@ -10,6 +10,7 @@ export interface GraphqlResponse<T> {
 }
 
 export interface ExecuteOptions {
+  /** A successful read retry updates this for later calls sharing the options. */
   credential: Credential;
   debug?: boolean;
   /** Max retries for rate-limit / transient server errors. Default 3. */
@@ -75,7 +76,8 @@ export async function executeGraphql<T>(
   options: ExecuteOptions,
 ): Promise<T> {
   const canRetry = !documentContainsMutation(query);
-  let credential = options.credential;
+  const credential = options.credential;
+  let refreshed: Credential | undefined;
   let response = await postGraphql(query, variables, credential, options, canRetry);
 
   if (
@@ -90,8 +92,8 @@ export async function executeGraphql<T>(
     const env = credential.profile
       ? ({ ...process.env, LINEAR_PROFILE: credential.profile } as NodeJS.ProcessEnv)
       : process.env;
-    credential = await resolveCredential({ forceRefresh: true, env });
-    response = await postGraphql(query, variables, credential, options, canRetry);
+    refreshed = await resolveCredential({ forceRefresh: true, env });
+    response = await postGraphql(query, variables, refreshed, options, canRetry);
   }
 
   let body: GraphqlResponse<T>;
@@ -114,5 +116,6 @@ export async function executeGraphql<T>(
     throw new LinearGraphqlError([{ message: "Missing GraphQL data" }], body);
   }
 
+  if (refreshed && options.credential === credential) options.credential = refreshed;
   return body.data;
 }
