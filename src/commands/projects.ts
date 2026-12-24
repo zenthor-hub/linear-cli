@@ -34,6 +34,7 @@ import {
 import { fetchAllNodes, fetchNodes, type Connection } from "../graphql/paginate.ts";
 import { unifiedDiff } from "../output/diff.ts";
 import { parsePositiveLimit } from "./issues.ts";
+import { pageCursor } from "./manual-pagination.ts";
 import { credentialOptions, parsePriority, readTextInput, singleMatch } from "./shared.ts";
 import { resolveTeam } from "./teams.ts";
 import { resolveUser } from "./users.ts";
@@ -306,13 +307,9 @@ export async function listProjects(
       { first, after, filter, includeArchived: options.includeArchived ?? false },
       credentials,
     );
+    after = pageCursor(projects, first, seen);
     nodes.push(...projects.nodes);
-    const { pageInfo } = projects;
-    if (!pageInfo.hasNextPage) return { nodes, pageInfo };
-    after = pageInfo.endCursor;
-    if (!after || seen.has(after)) throw new ConfigError("Invalid project pagination cursor.");
-    if (nodes.length >= limit) return { nodes, pageInfo };
-    seen.add(after);
+    if (after === null || nodes.length === limit) return { nodes, pageInfo: projects.pageInfo };
   }
   throw new ConfigError("Project pagination limit reached. Use a smaller --limit.");
 }

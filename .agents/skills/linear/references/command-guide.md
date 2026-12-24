@@ -107,7 +107,7 @@ All filters work with or without `--query`. Combine them to narrow the results.
 - `--blocked` requires an incoming blocker. `--unblocked` excludes incoming blockers. Either can combine with `--blocking` to require an outgoing block. Only visible, unarchived linked issues outside the completed, canceled and duplicate states count. An unblocked issue can itself be closed or in triage. Check its workflow state separately.
 - `--include-dependencies` follows relation pages and returns both `dependencies.blockedBy` (incoming) and `dependencies.blocks` (outgoing). Dependency filters may scan additional candidates to satisfy `--limit` (default 50). Scope broad searches by team or project.
 
-Read the issue array from `data`. While top-level `pageInfo.hasNextPage` is true, repeat the same search with `--after` set to `pageInfo.endCursor`. More candidates may remain even if none pass the dependency filters. Check each issue's `children.pageInfo.hasNextPage` and `labels.pageInfo.hasNextPage` before treating those lists as complete. Each contains at most 50 entries. To retrieve additional children, start a fresh search with `--parent` and the issue identifier. Only use that search’s top-level cursor with `--after`.
+Read the issue array from `data`. While top-level `pageInfo.hasNextPage` is true, repeat the same search with `--after` set to `pageInfo.endCursor`. If the limit falls within a page, the cursor resumes after the last match. Invalid dependency pagination stops the search so an incomplete blocker list cannot qualify an issue as `--unblocked`. More candidates may remain even if none pass the dependency filters. Check each issue's `children.pageInfo.hasNextPage` and `labels.pageInfo.hasNextPage` before treating those lists as complete. Each contains at most 50 entries. To retrieve additional children, start a fresh search with `--parent` and the issue identifier. Only use that search’s top-level cursor with `--after`.
 
 List comments and relations:
 
@@ -224,7 +224,7 @@ Combine a case-insensitive partial name, lead (name, email, ID or `me`), status 
 
 Use inclusive YYYY-MM-DD bounds with `--start-from`, `--start-to`, `--target-from` and `--target-to`. Read `startDateResolution` and `targetDateResolution` alongside the dates for broader periods such as months or quarters.
 
-JSON keeps projects in `data`. When `pageInfo.hasNextPage` is true, repeat the same filters and limit with `--after <pageInfo.endCursor>`.
+JSON keeps projects in `data`. Check the cursor even when the page is short. When `pageInfo.hasNextPage` is true, repeat the same filters and limit with `--after <pageInfo.endCursor>`.
 
 ### Project milestones
 
@@ -246,7 +246,7 @@ linear issue update STU-123 --milestone none --json
 
 `linear project dependencies "Export" --team STU --limit 25 --json` reads relations by project name or ID. Omit `--team` for a unique reference. Use `--include-archived` to include archived projects and relations.
 
-`data.incoming` and `data.outgoing` each return up to 50 nodes by default (maximum 500 per direction). When `pageInfo.hasNextPage` is true, pass that side’s `pageInfo.endCursor` to `--incoming-after` or `--outgoing-after`. A side without a cursor starts over. Direction follows source and target. The CLI preserves both milestones, raw anchors and relation type without inferring blockers.
+`data.incoming` and `data.outgoing` each return up to 50 nodes by default (maximum 500 per direction). When `pageInfo.hasNextPage` is true, pass that side’s `pageInfo.endCursor` to `--incoming-after` or `--outgoing-after`. A side without a cursor starts over. Invalid pagination on either side fails the whole command. Direction follows source and target. The CLI preserves both milestones, raw anchors and relation type without inferring blockers.
 
 ## Issue Mutations
 
