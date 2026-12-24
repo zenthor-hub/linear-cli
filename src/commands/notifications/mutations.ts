@@ -16,6 +16,7 @@ import {
 } from "../../graphql/documents.ts";
 import { getIssue } from "../issues.ts";
 import { getProject } from "../projects.ts";
+import { normalizeNotification } from "./compatibility.ts";
 import { credentialOptions, nowIso, parseIsoTimestamp, requireExactlyOne } from "./helpers.ts";
 import { getNotification } from "./list.ts";
 
@@ -130,7 +131,7 @@ export async function updateNotification(
   const result = await executeGraphql<NotificationUpdateResult>(
     NOTIFICATION_UPDATE,
     { id, input },
-    await credentialOptions(options.debug),
+    { ...(await credentialOptions(options.debug)), refreshOnUnauthorized: false },
   );
   if (!result.notificationUpdate.success) {
     throw new ConfigError("Linear reported the notification was not updated.");
@@ -139,7 +140,7 @@ export async function updateNotification(
     applied: true,
     id,
     input,
-    notification: result.notificationUpdate.notification,
+    notification: normalizeNotification(result.notificationUpdate.notification),
   };
 }
 
@@ -181,11 +182,10 @@ async function runEntityBatchMutation(
     return { applied: false, operation, input: plannedInput };
   }
 
-  const result = await executeGraphql<Record<string, unknown>>(
-    query,
-    variables,
-    await credentialOptions(options.debug),
-  );
+  const result = await executeGraphql<Record<string, unknown>>(query, variables, {
+    ...(await credentialOptions(options.debug)),
+    refreshOnUnauthorized: false,
+  });
 
   const payload = result[resultKey] as
     | { success: boolean; notifications: Notification[] }
@@ -197,7 +197,7 @@ async function runEntityBatchMutation(
     applied: true,
     operation,
     input: plannedInput,
-    notifications: payload.notifications,
+    notifications: payload.notifications.map(normalizeNotification),
   };
 }
 
@@ -233,12 +233,13 @@ export async function archiveNotification(
   const result = await executeGraphql<NotificationArchiveResult>(
     NOTIFICATION_ARCHIVE,
     { id },
-    await credentialOptions(options.debug),
+    { ...(await credentialOptions(options.debug)), refreshOnUnauthorized: false },
   );
   if (!result.notificationArchive.success) {
     throw new ConfigError("Linear reported the notification was not archived.");
   }
-  return { applied: true, id, notification: result.notificationArchive.entity };
+  const notification = result.notificationArchive.entity;
+  return { applied: true, id, notification: notification && normalizeNotification(notification) };
 }
 
 export async function unarchiveNotification(
@@ -253,10 +254,11 @@ export async function unarchiveNotification(
   const result = await executeGraphql<NotificationUnarchiveResult>(
     NOTIFICATION_UNARCHIVE,
     { id },
-    await credentialOptions(options.debug),
+    { ...(await credentialOptions(options.debug)), refreshOnUnauthorized: false },
   );
   if (!result.notificationUnarchive.success) {
     throw new ConfigError("Linear reported the notification was not unarchived.");
   }
-  return { applied: true, id, notification: result.notificationUnarchive.entity };
+  const notification = result.notificationUnarchive.entity;
+  return { applied: true, id, notification: notification && normalizeNotification(notification) };
 }
