@@ -68,7 +68,7 @@ export async function getIssueForRead(
 const GITHUB_PR =
   /^https:\/\/github\.com\/([a-z0-9-]+)\/([a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?(?:[?#].*)?$/i;
 
-function githubPullRequestUrl(url: string): string | null {
+export function githubPullRequestUrl(url: string): string | null {
   const [, owner, repo, number] = GITHUB_PR.exec(url) ?? [];
   if (!repo || repo === "." || repo === "..") return null;
   return `https://github.com/${owner}/${repo}/pull/${number}`;

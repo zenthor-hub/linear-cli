@@ -1,6 +1,7 @@
 import { ConfigError } from "../errors.ts";
 import { executeGraphql } from "../graphql/client.ts";
 import {
+  ISSUES_BY_PR_QUERY,
   ISSUE_THREADS_QUERY,
   THREAD_REPLIES_QUERY,
   ISSUE_HISTORY_QUERY,
@@ -11,6 +12,7 @@ import {
 } from "../graphql/documents.ts";
 import type { Connection } from "../graphql/paginate.ts";
 import { renderTable } from "../output/format.ts";
+import { githubPullRequestUrl } from "./issue-links.ts";
 import { checkRoot } from "./issue-threads.ts";
 import { getIssue, parsePositiveLimit } from "./issues.ts";
 import { credentialOptions } from "./shared.ts";
@@ -31,12 +33,19 @@ async function collect<T>(
   for (let i = 0; i < 100; i++) {
     const first = Math.min(size, limit - nodes.length);
     const result = await page(after, first);
+    if (!Array.isArray(result?.nodes) || !result.pageInfo)
+      throw new ConfigError("Invalid pagination metadata.");
     if (result.nodes.length > first)
       throw new ConfigError("Issue activity exceeded the requested page size.");
     nodes.push(...result.nodes);
     const { hasNextPage, endCursor } = result.pageInfo;
     if (hasNextPage === false) return { nodes, pageInfo: result.pageInfo };
-    if (hasNextPage !== true || !endCursor?.trim() || seen.has(endCursor))
+    if (
+      hasNextPage !== true ||
+      typeof endCursor !== "string" ||
+      !endCursor.trim() ||
+      seen.has(endCursor)
+    )
       throw new ConfigError("Invalid pagination cursor.");
     if (nodes.length === limit) return { nodes, pageInfo: result.pageInfo };
     seen.add(endCursor);
@@ -49,6 +58,50 @@ function bounded(value?: number) {
   const limit = parsePositiveLimit(value) ?? 50;
   if (limit > 500) throw new ConfigError("Maximum limit is 500.");
   return limit;
+}
+
+type PrMatch = {
+  attachmentId: string;
+  issue: {
+    id: string;
+    identifier: string;
+    title: string;
+    team: { key: string };
+    state: { name: string };
+    archivedAt: string | null;
+    trashed: boolean | null;
+  };
+};
+
+export async function listIssuesByPr(input: string, options: Options = {}) {
+  const url = githubPullRequestUrl(input);
+  if (!url)
+    throw new ConfigError("Expected https://github.com/<owner>/<repo>/pull/<positive-number>.");
+  const limit = bounded(options.limit);
+  const auth = await credentialOptions(options.debug);
+  return collect<PrMatch>(limit, options.after, 50, async (after, first) => {
+    const { attachmentsForURL } = await executeGraphql<{ attachmentsForURL: Connection<PrMatch> }>(
+      ISSUES_BY_PR_QUERY,
+      { url, first, after },
+      auth,
+    );
+    return attachmentsForURL;
+  });
+}
+
+export function formatIssuesByPr({ nodes, pageInfo }: Connection<PrMatch>) {
+  if (!nodes.length) return "No visible attachments for this PR URL on this page.";
+  const rows = nodes.map(({ attachmentId, issue }) => ({
+    attachmentId,
+    issueId: issue.id,
+    identifier: issue.identifier,
+    state: singleLine(issue.state.name),
+    title: singleLine(issue.title),
+  }));
+  const table = renderTable(rows, ["attachmentId", "issueId", "identifier", "state", "title"]);
+  return pageInfo.hasNextPage
+    ? `${table}\nMore attachments available (--after ${singleLine(pageInfo.endCursor ?? "")})`
+    : table;
 }
 
 async function collectReplies(

@@ -2,6 +2,8 @@ import type { Command } from "commander";
 
 import {
   formatHistory,
+  formatIssuesByPr,
+  listIssuesByPr,
   formatReplies,
   formatThreads,
   listHistory,
@@ -21,7 +23,24 @@ import { globals, run } from "./shared.ts";
 type PageOptions = { after?: string; limit?: number };
 type ThreadOptions = PageOptions & { replyLimit?: number };
 
-export function addIssueActivity(issue: Command) {
+function addIssueLinks(issue: Command) {
+  issue
+    .command("by-pr")
+    .description("Find visible issue attachments for a GitHub pull request URL")
+    .argument("<url>")
+    .option("--after <cursor>", "resume after an attachment")
+    .option("--limit <n>", "max attachments (default 50, maximum 500)", Number)
+    .action(async function (this: Command, url: string, opts: PageOptions) {
+      const g = globals(this);
+      await run(
+        "issue.by-pr",
+        g,
+        () => listIssuesByPr(url, { ...opts, debug: g.debug }),
+        formatIssuesByPr,
+        (operation, { nodes, pageInfo }) => ({ ok: true, operation, data: nodes, pageInfo }),
+      );
+    });
+
   issue
     .command("link")
     .description("Link a GitHub pull request or HTTPS URL (dry-run unless --apply)")
@@ -43,6 +62,10 @@ export function addIssueActivity(issue: Command) {
         },
       );
     });
+}
+
+export function addIssueActivity(issue: Command) {
+  addIssueLinks(issue);
 
   issue
     .command("threads")

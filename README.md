@@ -72,6 +72,8 @@ Both `issue get` and `issue attachments` accept an identifier, UUID, HTTPS Linea
 
 `issue attachments` lists attachment IDs, source types, creation times and canonical GitHub PR links. It omits other URLs, query strings, fragments, titles and integration metadata. Use `--github-prs` to filter before applying `--limit` (default 50). If `data.hasMore` is true, raise the limit to see more matches. A link alone cannot establish whether a PR merged or a change deployed.
 
+`issue by-pr` looks up the canonical HTTPS GitHub PR URL in Linear without contacting GitHub. It removes the trailing slash, query and fragment. Each item in `data` pairs an `attachmentId` with its `issue`. Multiple issues can match and the same issue can appear more than once. The limit counts attachments (default 50, maximum 500). When `pageInfo.hasNextPage` is true, pass `pageInfo.endCursor` to `--after` with the same URL and profile. An empty array means no visible, unarchived attachments matched that URL on this page. Other URL variants or inaccessible links may exist.
+
 ### Link changes and follow discussions
 
 ```bash
@@ -115,6 +117,7 @@ linear issue get https://linear.app/acme/issue/STU-123/fix-export
 linear issue get --branch dev/stu-123-fix-export --json
 linear issue attachments STU-123 --limit 25 --json
 linear issue attachments --branch dev/stu-123-fix-export --github-prs --json
+linear issue by-pr https://github.com/org/repo/pull/123 --limit 25 --json
 linear issue search --team STU --state "In Progress" --limit 25
 linear issue search --query "export flow" --team STU
 linear issue search --team STU --priority urgent --label bug --cycle active --json
