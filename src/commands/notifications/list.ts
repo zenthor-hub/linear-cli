@@ -1,6 +1,8 @@
-import { ConfigError } from "../../errors.ts";
+import { CliError, ConfigError } from "../../errors.ts";
 import { executeGraphql } from "../../graphql/client.ts";
 import {
+  NOTIFICATION_COMPAT_QUERY,
+  NOTIFICATIONS_COMPAT_QUERY,
   NOTIFICATION_QUERY,
   NOTIFICATIONS_QUERY,
   NOTIFICATIONS_UNREAD_COUNT_QUERY,
@@ -11,6 +13,11 @@ import {
 } from "../../graphql/documents.ts";
 import { fetchNodes } from "../../graphql/paginate.ts";
 import { parsePositiveLimit } from "../issues.ts";
+import {
+  normalizeNotification,
+  readNotifications,
+  rejectsNotificationFields,
+} from "./compatibility.ts";
 import {
   DEFAULT_NOTIFICATION_LIST_LIMIT,
   MAX_CLIENT_FILTER_PAGES,
@@ -103,27 +110,31 @@ export async function listNotifications(
   const needsClientFilter = Boolean(options.unread || category);
   const clientOptions = { unread: options.unread, category };
 
-  return fetchNodes<Notification, NotificationsResult>(
-    NOTIFICATIONS_QUERY,
-    (data) => data.notifications,
-    await credentialOptions(options.debug),
-    {
-      filter,
-      includeArchived: options.includeArchived ?? false,
-      orderBy: "createdAt",
-    },
-    {
-      limit,
-      maxPages: needsClientFilter ? MAX_CLIENT_FILTER_PAGES : undefined,
-      match: needsClientFilter
-        ? (notification) => matchesClientFilters(notification, clientOptions)
-        : undefined,
-      maxPagesExceededMessage: needsClientFilter
-        ? (collected: number) =>
-            `Client-side notification filter scan hit the ${MAX_CLIENT_FILTER_PAGES}-page cap having collected ${collected} of the requested ${limit} matches. Narrow with --since/--before/--type/--subscription-type, raise selectivity, or page with a smaller --limit.`
-        : undefined,
-    },
+  const credentials = await credentialOptions(options.debug);
+  const nodes = await readNotifications(NOTIFICATIONS_QUERY, NOTIFICATIONS_COMPAT_QUERY, (query) =>
+    fetchNodes<Notification, NotificationsResult>(
+      query,
+      (data) => data.notifications,
+      credentials,
+      {
+        filter,
+        includeArchived: options.includeArchived ?? false,
+        orderBy: "createdAt",
+      },
+      {
+        limit,
+        maxPages: needsClientFilter ? MAX_CLIENT_FILTER_PAGES : undefined,
+        match: needsClientFilter
+          ? (notification) => matchesClientFilters(notification, clientOptions)
+          : undefined,
+        maxPagesExceededMessage: needsClientFilter
+          ? (collected: number) =>
+              `Client-side notification filter scan hit the ${MAX_CLIENT_FILTER_PAGES}-page cap having collected ${collected} of the requested ${limit} matches. Narrow with --since/--before/--type/--subscription-type, raise selectivity, or page with a smaller --limit.`
+          : undefined,
+      },
+    ),
   );
+  return nodes.map(normalizeNotification);
 }
 
 export async function getNotification(
@@ -131,22 +142,28 @@ export async function getNotification(
   options: { debug?: boolean } = {},
 ): Promise<Notification> {
   if (!id.trim()) throw new ConfigError("A notification ID is required.");
-  const data = await executeGraphql<NotificationResult>(
-    NOTIFICATION_QUERY,
-    { id },
-    await credentialOptions(options.debug),
+  const credentials = await credentialOptions(options.debug);
+  const data = await readNotifications(NOTIFICATION_QUERY, NOTIFICATION_COMPAT_QUERY, (query) =>
+    executeGraphql<NotificationResult>(query, { id }, credentials),
   );
   if (!data.notification) {
     throw new ConfigError(`No notification found with ID: ${id}`);
   }
-  return data.notification;
+  return normalizeNotification(data.notification);
 }
 
 export async function getUnreadCount(options: { debug?: boolean } = {}): Promise<number> {
-  const data = await executeGraphql<NotificationsUnreadCountResult>(
-    NOTIFICATIONS_UNREAD_COUNT_QUERY,
-    {},
-    await credentialOptions(options.debug),
-  );
-  return data.notificationsUnreadCount;
+  try {
+    const data = await executeGraphql<NotificationsUnreadCountResult>(
+      NOTIFICATIONS_UNREAD_COUNT_QUERY,
+      {},
+      await credentialOptions(options.debug),
+    );
+    return data.notificationsUnreadCount;
+  } catch (error) {
+    if (!rejectsNotificationFields(error, "count")) throw error;
+    throw new CliError(
+      "Unread count is unsupported by this Linear schema (notificationsUnreadCount is unavailable).",
+    );
+  }
 }

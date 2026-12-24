@@ -349,6 +349,10 @@ linear notification unread-count --json
 
 `--limit` defaults to `50`. `--unread` and `--category` filter client-side (Linear’s `NotificationFilter` does not expose `readAt` or `category`); listing pages until the requested `--limit` is filled or the inbox ends. A 100-page scan cap (~5,000 rows) throws if it is hit before the limit is filled — narrow with `--since` / `--before` / `--type` / `--subscription-type` rather than relying on silent truncation. `--type`, `--subscription-type`, `--since`, and `--before` use server filters (`--subscription-type` is validated locally; `--since` must be ≤ `--before`).
 
+`notification list` and `get` request full details first. If Linear rejects the presentation fields during schema validation, the CLI retries the read with fewer fields. Triage writes always use that smaller selection to avoid replaying a mutation. In these results, `title`, `subtitle`, `url` and `inboxUrl` are `null` in JSON and display as `(unavailable)` where shown. Pull request notifications include `pullRequestId` with `pullRequest: null`. Use `notification get` for full details where supported.
+
+`notification unread-count` reports Linear’s `notificationsUnreadCount`. If the schema rejects that field, the command fails as unsupported. Grouped activity and filtered inbox pages cannot provide an equivalent total.
+
 Triage mutations are dry-run by default:
 
 ```bash

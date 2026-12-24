@@ -22,6 +22,7 @@ function linkedSummary(notification: Notification): string {
   if (notification.project) return notification.project.name;
   if (notification.initiative) return notification.initiative.name;
   if (notification.pullRequest) return `PR #${notification.pullRequest.number}`;
+  if (notification.pullRequestId) return `PR ${notification.pullRequestId}`;
   if (notification.documentId) return notification.documentId;
   return "";
 }
@@ -44,13 +45,13 @@ export function formatNotification(notification: Notification): string {
   const lines = [
     `${notification.type}  ${notification.category}`,
     `id: ${notification.id}`,
-    `title: ${notification.title}`,
-    `subtitle: ${notification.subtitle}`,
+    `title: ${notification.title ?? "(unavailable)"}`,
+    `subtitle: ${notification.subtitle ?? "(unavailable)"}`,
     `readAt: ${notification.readAt ?? "(unread)"}`,
     `snoozedUntilAt: ${notification.snoozedUntilAt ?? "(none)"}`,
     `actor: ${notification.actor?.name ?? "(none)"}`,
     `linked: ${linkedSummary(notification) || "(none)"}`,
-    `url: ${notification.url}`,
+    `url: ${notification.url ?? "(unavailable)"}`,
     `createdAt: ${notification.createdAt}`,
   ];
   if (notification.comment?.body) {
@@ -69,7 +70,7 @@ export function formatNotificationsList(notifications: Notification[]): {
     id: n.id,
     type: n.type,
     category: n.category,
-    title: n.title,
+    title: n.title ?? "(unavailable)",
     read: n.readAt ? "yes" : "no",
     linked: linkedSummary(n),
     createdAt: n.createdAt,

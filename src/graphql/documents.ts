@@ -1581,10 +1581,10 @@ export interface Notification {
   id: string;
   type: string;
   category: string;
-  title: string;
-  subtitle: string;
-  url: string;
-  inboxUrl: string;
+  title: string | null;
+  subtitle: string | null;
+  url: string | null;
+  inboxUrl: string | null;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
@@ -1595,6 +1595,7 @@ export interface Notification {
   project?: { id: string; name: string } | null;
   initiative?: { id: string; name: string } | null;
   documentId?: string | null;
+  pullRequestId?: string;
   pullRequest?: { id: string; title: string; number: number; url: string } | null;
   comment?: { id: string; body: string } | null;
 }
@@ -1623,10 +1624,6 @@ const NOTIFICATION_CORE_FIELDS = /* GraphQL */ `
   id
   type
   category
-  title
-  subtitle
-  url
-  inboxUrl
   createdAt
   updatedAt
   archivedAt
@@ -1658,19 +1655,6 @@ const NOTIFICATION_CORE_FIELDS = /* GraphQL */ `
   ... on DocumentNotification {
     documentId
   }
-  ... on PullRequestNotification {
-    pullRequest {
-      id
-      title
-      number
-      url
-    }
-  }
-`;
-
-/** Detail fields for get/mutations — include linked comment text when present. */
-const NOTIFICATION_FIELDS = /* GraphQL */ `
-  ${NOTIFICATION_CORE_FIELDS}
   ... on IssueNotification {
     comment {
       id
@@ -1681,6 +1665,29 @@ const NOTIFICATION_FIELDS = /* GraphQL */ `
     comment {
       id
       body
+    }
+  }
+`;
+
+const NOTIFICATION_FIELDS = /* GraphQL */ `
+  ${NOTIFICATION_CORE_FIELDS}
+  ... on PullRequestNotification {
+    pullRequestId
+  }
+`;
+
+const RICH_NOTIFICATION_FIELDS = /* GraphQL */ `
+  ${NOTIFICATION_CORE_FIELDS}
+  title
+  subtitle
+  url
+  inboxUrl
+  ... on PullRequestNotification {
+    pullRequest {
+      id
+      title
+      number
+      url
     }
   }
 `;
@@ -1773,6 +1780,29 @@ export const NOTIFICATIONS_QUERY = /* GraphQL */ `
       includeArchived: $includeArchived
       orderBy: $orderBy
     ) {
+      nodes { ${RICH_NOTIFICATION_FIELDS} }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;
+
+export const NOTIFICATIONS_COMPAT_QUERY = /* GraphQL */ `
+  query CompatibleNotifications(
+    $after: String
+    $filter: NotificationFilter
+    $includeArchived: Boolean
+    $orderBy: PaginationOrderBy
+  ) {
+    notifications(
+      first: 50
+      after: $after
+      filter: $filter
+      includeArchived: $includeArchived
+      orderBy: $orderBy
+    ) {
       nodes { ${NOTIFICATION_FIELDS} }
       pageInfo {
         hasNextPage
@@ -1791,6 +1821,12 @@ export interface NotificationsResult {
 
 export const NOTIFICATION_QUERY = /* GraphQL */ `
   query Notification($id: String!) {
+    notification(id: $id) { ${RICH_NOTIFICATION_FIELDS} }
+  }
+`;
+
+export const NOTIFICATION_COMPAT_QUERY = /* GraphQL */ `
+  query CompatibleNotification($id: String!) {
     notification(id: $id) { ${NOTIFICATION_FIELDS} }
   }
 `;

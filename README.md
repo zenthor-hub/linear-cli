@@ -223,6 +223,12 @@ JSON keeps the issue array in `data`. If `pageInfo.hasNextPage` is true, repeat 
 
 This CLI is intentionally **not** a full Linear API client. Linear’s public schema exposes hundreds of queries/mutations (initiatives, customers, releases, integrations, etc.). Inbox notifications (`linear notification`) and Linear Docs (`linear doc`) are curated surfaces; everything else should use `linear-admin gql`. Mutations default to dry-run and require `--apply`.
 
+### Notifications
+
+`notification list` and `get` request full details first. If Linear rejects the presentation fields during schema validation, the CLI retries the read with fewer fields. Triage writes always use that smaller selection to avoid replaying a mutation. In these results, `title`, `subtitle`, `url` and `inboxUrl` are `null` in JSON and display as `(unavailable)` where shown. Pull request notifications include `pullRequestId` with `pullRequest: null`. Use `notification get` for full details where supported.
+
+`notification unread-count` reports Linear’s `notificationsUnreadCount`. If the schema rejects that field, the command fails as unsupported. Grouped activity and filtered inbox pages cannot provide an equivalent total.
+
 ### Project dependencies
 
 `linear project dependencies "Export" --team STU --limit 25 --json` reads relations by project name or ID. Omit `--team` for a unique reference. Use `--include-archived` to include archived projects and relations.
@@ -397,7 +403,7 @@ bun run schema:compare "$ref"
 
 This separate advisory check prints the commit, failing document names and counts. Drift exits 0. An incomplete check, including a failed download, exits 2. To bump the pin after review, download `https://raw.githubusercontent.com/linear/linear/$ref/packages/sdk/src/schema.graphql`, run `shasum -a 256` on that file, update both `SCHEMA_PIN` fields and run `bun run verify`.
 
-At CLI v0.3.0 the pin passed 84/84 documents. Comparing `aacef3137086c3c57fd854227919e997e58f62dc` failed 11. Ten notification operations share missing selections (`title`, `subtitle`, `url`, `inboxUrl`, `pullRequest`). The unread query also lost `notificationsUnreadCount`. Grouped inbox activity and individual records count different things. Verify live semantics separately before replacing the count or changing notification JSON. Static drift alone cannot establish an outage.
+Against SDK revision `aacef3137086c3c57fd854227919e997e58f62dc`, three notification documents still fail validation. The rich list and get queries remain for older schemas. Their fallback queries and all eight triage mutations validate on both revisions. The third failure is `notificationsUnreadCount`. Static drift does not establish which schema a live workspace serves.
 
 Set `LINEAR_ADMIN_AUDIT_LOG=./audit.jsonl` to record one redacted JSONL line per applied mutation.
 
