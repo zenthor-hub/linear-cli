@@ -7,7 +7,6 @@ import { addNotificationCommands } from "./cli/notifications.ts";
 import { addGlobalOptions, collect, globals, run } from "./cli/shared.ts";
 import { DEFAULT_LINEAR_SCOPE } from "./commands/auth.ts";
 import { formatCyclesList, listCycles } from "./commands/cycles.ts";
-import type { IssueSearchFilters } from "./commands/issue-search.ts";
 import {
   archiveIssue,
   commentOnIssue,
@@ -26,6 +25,7 @@ import {
   searchIssuePage,
   unarchiveIssue,
   updateIssue,
+  type IssueSearchFilters,
 } from "./commands/issues.ts";
 import { createLabel, formatLabelsList, listLabels } from "./commands/labels.ts";
 import {

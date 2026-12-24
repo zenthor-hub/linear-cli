@@ -139,6 +139,8 @@ export interface IssueCreateOptions extends IssueCommandOptions {
   apply?: boolean;
 }
 
+export type { IssueSearchFilters };
+
 export interface IssueSearchOptions extends IssueCommandOptions, IssueSearchFilters {
   team?: string;
   state?: string;
