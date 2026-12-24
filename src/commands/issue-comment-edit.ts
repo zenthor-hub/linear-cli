@@ -147,7 +147,7 @@ export async function editComment(ref: string, id: string, options: EditOptions)
 
 export function formatCommentEdit(data: Awaited<ReturnType<typeof editComment>>) {
   const label = `comment ${data.commentId} on ${data.issue.identifier}`;
-  if (data.applied) return `Edited ${label} at ${data.editedAt}.`;
+  if (data.applied) return `Edited ${label}. Latest edit reported by Linear: ${data.editedAt}.`;
   if (data.unchanged) return `No change to ${label}.`;
   return [
     `Dry run: ${label} by ${data.authorId} (updated ${data.readUpdatedAt})`,
