@@ -283,6 +283,39 @@ describe("offline project workflows", () => {
     },
   );
 
+  test.each([
+    [{ hasNextPage: true, endCursor: null }, /missing pagination cursor/i],
+    [null, /invalid pagination metadata/i],
+  ] as const)(
+    "createProject refuses to write with incomplete duplicate check metadata %j",
+    async (pageInfo, error) => {
+      await withMockGraphql(
+        [teamsResponse(), { projects: { nodes: [], pageInfo } }],
+        async (requests) => {
+          await expect(createProject({ team: "STU", name: "Export", apply: true })).rejects.toThrow(
+            error,
+          );
+          expect(requests).toHaveLength(2);
+        },
+      );
+    },
+  );
+
+  test("project resolution rejects an apparent match when the cursor cycles", async () => {
+    const pages = ["a", "b", "a"].map((endCursor, index) => ({
+      projects: {
+        nodes: index === 0 ? [projectNode()] : [],
+        pageInfo: { hasNextPage: true, endCursor },
+      },
+    }));
+    await withMockGraphql(pages, async (requests) => {
+      await expect(resolveProjectReference("Transcriptor")).rejects.toThrow(
+        /repeated pagination cursor/i,
+      );
+      expect(requests.map(({ variables }) => variables.after)).toEqual([null, "a", "b"]);
+    });
+  });
+
   test("invalid create arguments fail before a request", async () => {
     await withMockGraphql([], async (requests) => {
       for (const invalid of [

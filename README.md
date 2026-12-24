@@ -259,6 +259,12 @@ This CLI is intentionally **not** a full Linear API client. Linear’s public sc
 
 Project descriptions are limited to 255 Unicode characters by this CLI and map to the project’s short `description` field. Project-update bodies are separate status-update content, must be non-empty, and must use health `onTrack`, `atRisk`, or `offTrack`; `--body*` does not update the project description. Raw GraphQL accepts either a `.graphql` file or `-` for stdin; mutations remain dry-run by default. Raw documents are always parsed locally and can be schema-validated with `--schema`, `SCHEMA_PATH`/`LINEAR_SCHEMA_CACHE`, or the repository's verified revision-specific cache before any request is made.
 
+## Output and errors
+
+Commands that collect pages into a single array stop when they reach the requested limit or exhaust the results. If another page is needed but the cursor is missing or repeats, or the page cap is reached, the CLI reports `ConfigError` (exit `2`) instead of returning a partial array. This also stops writes that depend on an incomplete lookup, such as the duplicate check for `project create`.
+
+For `doc search --team` and `doc search --project`, narrow the search text or lower `--limit` if the four-page cap is reached.
+
 ## Authentication
 
 ### Interactive OAuth (recommended for local use)

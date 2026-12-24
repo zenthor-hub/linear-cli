@@ -447,6 +447,8 @@ Rules:
 
 JSON output uses envelopes with the operation name and either result data or error details. Successful dry-runs exit `0`; configuration and usage errors exit `2`; other failures exit `1`. A refused stale document write is `ConflictError` (exit `1`).
 
+When a command collects pages into one array, a missing or repeated cursor or a page cap with more results pending raises `ConfigError` (exit `2`) if the requested limit is still unmet. Treat this as an incomplete lookup. For filtered `doc search`, narrow the search text or reduce `--limit` to fit the four-page scan.
+
 GraphQL errors are treated as failures even if the HTTP status is `200`.
 
 Applied mutations are auditable. Set `LINEAR_ADMIN_AUDIT_LOG=./audit.jsonl` to record redacted JSONL audit lines for applied mutations.

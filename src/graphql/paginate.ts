@@ -41,6 +41,7 @@ export async function fetchNodes<TNode, TData>(
   const maxPages = fetchOptions.maxPages ?? 1000;
   const match = fetchOptions.match;
   const all: TNode[] = [];
+  const seen = new Set<string>();
   let after: string | null = null;
 
   for (let page = 0; page < maxPages; page++) {
@@ -53,22 +54,26 @@ export async function fetchNodes<TNode, TData>(
         return all.slice(0, limit);
       }
     }
-    if (!connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) {
-      return all;
+    const { pageInfo } = connection;
+    if (pageInfo?.hasNextPage === false) return all;
+    if (pageInfo?.hasNextPage !== true) throw new ConfigError("Invalid pagination metadata.");
+    const { endCursor } = pageInfo;
+    if (typeof endCursor !== "string" || !endCursor.trim()) {
+      throw new ConfigError("Missing pagination cursor while more results remain.");
     }
-    after = connection.pageInfo.endCursor;
+    if (seen.has(endCursor)) {
+      throw new ConfigError("Repeated pagination cursor while more results remain.");
+    }
+    seen.add(endCursor);
+    after = endCursor;
   }
 
-  // Loop exhausted maxPages with a next page still pending → hit the page cap
-  // before `limit` was filled (an already-filled limit would have returned above).
-  if (fetchOptions.maxPagesExceededMessage) {
-    const message =
-      typeof fetchOptions.maxPagesExceededMessage === "function"
-        ? fetchOptions.maxPagesExceededMessage(all.length)
-        : fetchOptions.maxPagesExceededMessage;
-    throw new ConfigError(message);
-  }
-  return all;
+  const message = fetchOptions.maxPagesExceededMessage;
+  throw new ConfigError(
+    typeof message === "function"
+      ? message(all.length)
+      : (message ?? `Pagination reached the ${maxPages}-page cap while more results remain.`),
+  );
 }
 
 /**

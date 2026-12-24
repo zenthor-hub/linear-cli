@@ -256,12 +256,7 @@ export async function searchDocuments(
       includeArchived: options.includeArchived ?? false,
       ...(teamId ? { teamId } : {}),
     },
-    {
-      limit,
-      ...(match
-        ? { match, maxPages: SEARCH_PROJECT_SCAN_PAGES }
-        : { maxPages: Math.ceil(limit / MAX_PAGE_SIZE) }),
-    },
+    { limit, match, maxPages: match ? SEARCH_PROJECT_SCAN_PAGES : undefined },
   );
   return nodes.map((node) => ({
     ...withoutContent(node),
