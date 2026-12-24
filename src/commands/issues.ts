@@ -322,6 +322,10 @@ async function resolveParentForUpdate(
   return getIssue(parentRef, opts);
 }
 
+function clearMilestone(ref: string) {
+  return ["none", "null", "clear"].includes(ref.trim().toLowerCase());
+}
+
 async function resolveProjectForUpdate(
   projectRef: string | undefined,
   team: TeamRef,
@@ -330,10 +334,6 @@ async function resolveProjectForUpdate(
   if (projectRef === undefined) return undefined;
   if (["none", "null", "clear"].includes(projectRef.trim().toLowerCase())) return null;
   return resolveProject(projectRef, team, opts);
-}
-
-function clearMilestone(ref: string) {
-  return ["none", "null", "clear"].includes(ref.trim().toLowerCase());
 }
 
 export async function searchIssues(options: IssueSearchOptions): Promise<IssueSummary[]> {
@@ -518,15 +518,14 @@ async function resolveUpdateFields(issue: IssueSummary, options: IssueUpdateOpti
     removeLabels: await resolveLabels(options.removeLabel, nextTeam, options),
     priority: parsePriority(options.priority),
     parent: await resolveParentForUpdate(options.parent, options),
-  };
-  const project = await resolveProjectForUpdate(options.project, nextTeam, options);
-  return {
-    ...fields,
-    project,
-    milestone: await resolveMilestoneForUpdate(issue, project, nextTeam, options),
+    project: await resolveProjectForUpdate(options.project, nextTeam, options),
     cycle: await resolveCycleForTeam(options.cycle, nextTeam, options),
     dueDate: parseDueDate(options.dueDate),
     estimate: parseEstimate(options.estimate),
+  };
+  return {
+    ...fields,
+    milestone: await resolveMilestoneForUpdate(issue, fields.project, nextTeam, options),
   };
 }
 
@@ -932,18 +931,20 @@ export function formatIssuesList(issues: IssueSummary[]): {
   rows: Record<string, unknown>[];
   columns: string[];
 } {
-  return {
+  const table = {
     rows: issues.map((issue) => ({
       id: issue.identifier,
       title: issue.title,
       state: issue.state.name,
+      milestone: issue.projectMilestone?.name ?? "",
       assignee: issue.assignee?.email ?? "",
       priority: issue.priorityLabel,
       project: issue.project?.name ?? "",
-      milestone: issue.projectMilestone?.name ?? "",
     })),
-    columns: ["id", "title", "state", "assignee", "priority", "project", "milestone"],
+    columns: ["id", "title", "state", "assignee", "priority", "project"],
   };
+  if (issues.some((issue) => issue.projectMilestone)) table.columns.push("milestone");
+  return table;
 }
 
 export function formatStatesList(states: WorkflowState[]): {
