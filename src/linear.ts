@@ -7,6 +7,11 @@ import { addMilestoneCommands } from "./cli/milestones.ts";
 import { addNotificationCommands } from "./cli/notifications.ts";
 import { addGlobalOptions, collect, globals, run } from "./cli/shared.ts";
 import { DEFAULT_LINEAR_SCOPE } from "./commands/auth.ts";
+import {
+  batchCreateIssues,
+  formatIssueBatch,
+  type IssueBatchOptions,
+} from "./commands/batch-create.ts";
 import { formatCyclesList, listCycles } from "./commands/cycles.ts";
 import {
   formatIssueAttachments,
@@ -313,6 +318,22 @@ issue
         }
         return `Created ${data.result?.identifier}: ${data.result?.url}`;
       },
+    );
+  });
+
+issue
+  .command("batch-create")
+  .description("Create 1–50 issues together (dry-run unless --plan and --apply)")
+  .requiredOption("--file <file>", "JSON issue specification, or - for stdin")
+  .option("--plan <file>", "reviewed JSON dry run to recheck or apply")
+  .option("--apply", "create the issues in the reviewed plan")
+  .action(async function (this: Command, opts: IssueBatchOptions) {
+    const g = globals(this);
+    await run(
+      "issue.batch-create",
+      g,
+      () => batchCreateIssues({ ...opts, debug: g.debug }),
+      formatIssueBatch,
     );
   });
 

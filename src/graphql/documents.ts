@@ -481,6 +481,42 @@ export interface IssueUpdateResult {
   issueUpdate: { success: boolean; issue: IssueSummary };
 }
 
+export const BATCH_EXISTING_ISSUES_QUERY = /* GraphQL */ `
+  query BatchExistingIssues($ids: [ID!]!) {
+    issues(first: 50, includeArchived: true, filter: { id: { in: $ids } }) {
+      nodes {
+        id
+        identifier
+      }
+    }
+  }
+`;
+
+export interface BatchExistingIssuesResult {
+  issues: { nodes: { id: string; identifier: string }[] };
+}
+
+export const ISSUE_BATCH_CREATE = /* GraphQL */ `
+  mutation IssueBatchCreate($input: IssueBatchCreateInput!) {
+    issueBatchCreate(input: $input) {
+      success
+      issues {
+        id
+        identifier
+        title
+        url
+      }
+    }
+  }
+`;
+
+export interface IssueBatchCreateResult {
+  issueBatchCreate: {
+    success: boolean;
+    issues: Pick<IssueSummary, "id" | "identifier" | "title" | "url">[];
+  };
+}
+
 export const ISSUE_CREATE = /* GraphQL */ `
   mutation IssueCreate($input: IssueCreateInput!) {
     issueCreate(input: $input) {

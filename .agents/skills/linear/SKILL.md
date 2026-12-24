@@ -59,6 +59,8 @@ linear notification subscription list --json
 linear notification category-channel get --json
 ```
 
+For 1–50 issues on one team, use `linear issue batch-create --file tickets.json --json` and save the complete preview privately. Reuse it with `--plan plan.json` and the same specification. See the [command guide](references/command-guide.md#issue-mutations) for parent links, approval and retry checks.
+
 ## Project workflow
 
 ```bash

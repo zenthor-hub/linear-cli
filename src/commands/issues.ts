@@ -676,11 +676,29 @@ export async function updateIssue(
   return { applied: true, issue, input, plannedChanges, result: result.issueUpdate.issue };
 }
 
+export async function resolveIssueCreateScope(
+  options: Pick<IssueCreateOptions, "team" | "project" | "cycle" | "debug">,
+) {
+  const team = await resolveTeam(options.team, options);
+  const project = options.project
+    ? await resolveProject(options.project, team, options)
+    : undefined;
+  const cycle = await resolveCycleForTeam(options.cycle, team, options);
+  return { team, project, cycle, milestones: new Map<string, string>() };
+}
+
 export async function buildIssueCreateInput(options: IssueCreateOptions) {
+  return buildScopedIssueCreateInput(options, await resolveIssueCreateScope(options));
+}
+
+export async function buildScopedIssueCreateInput(
+  options: Omit<IssueCreateOptions, "team" | "project" | "cycle">,
+  scope: Awaited<ReturnType<typeof resolveIssueCreateScope>>,
+) {
+  const { team, project, cycle, milestones } = scope;
   if (options.milestone !== undefined && clearMilestone(options.milestone)) {
     throw new ConfigError("--milestone none is only valid for issue update or search.");
   }
-  const team = await resolveTeam(options.team, options);
   const description = await readOptionalText(
     options.description,
     options.descriptionFile,
@@ -689,10 +707,6 @@ export async function buildIssueCreateInput(options: IssueCreateOptions) {
   const state = await resolveState(options.state, team, options);
   const assignee = await resolveAssignee(options.assignee, options);
   const labels = await resolveLabels(options.label, team, options);
-  const project = options.project
-    ? await resolveProject(options.project, team, options)
-    : undefined;
-  const cycle = await resolveCycleForTeam(options.cycle, team, options);
   const priority = parsePriority(options.priority);
   const dueDate = parseDueDate(options.dueDate);
   const estimate = parseEstimate(options.estimate);
@@ -705,7 +719,12 @@ export async function buildIssueCreateInput(options: IssueCreateOptions) {
   if (labels) input.labelIds = labels.map((label) => label.id);
   if (project) input.projectId = project.id;
   if (options.milestone !== undefined) {
-    input.projectMilestoneId = (await resolveMilestone(project?.id, options.milestone, options)).id;
+    let id = milestones.get(options.milestone);
+    if (!id) {
+      id = (await resolveMilestone(project?.id, options.milestone, options)).id;
+      milestones.set(options.milestone, id);
+    }
+    input.projectMilestoneId = id;
   }
   if (cycle) input.cycleId = cycle.id;
   if (parent) input.parentId = parent.id;

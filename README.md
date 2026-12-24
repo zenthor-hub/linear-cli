@@ -353,6 +353,33 @@ To bump the pin:
 
 Set `LINEAR_ADMIN_AUDIT_LOG=./audit.jsonl` to record one redacted JSONL line per applied mutation.
 
+### Create a batch of issues
+
+Use `issue batch-create` for 1–50 issues on one team. Save a JSON specification such as `tickets.json` in a private directory outside the repository.
+
+```json
+{
+  "team": "STU",
+  "project": "Transcriptor",
+  "issues": [
+    { "key": "export", "title": "Ship export", "priority": "high" },
+    { "key": "test", "title": "Test export", "parentKey": "export", "milestone": "Beta" }
+  ]
+}
+```
+
+`team` and `issues` are required. Optional `project` and `cycle` apply to the entire batch. Each issue needs a unique local `key` and a `title`. Use `parentKey` for another row, or `parent` for an existing issue identifier or UUID. The CLI orders parents before children and rejects cycles. Optional fields include `description`, `state`, `assignee`, `labels` (array), `priority`, `estimate` (integer), `dueDate` (YYYY-MM-DD) and `milestone` (requires a project).
+
+```bash
+linear --profile work issue batch-create --file tickets.json --json > plan.json
+# Review the complete plan before applying.
+linear --profile work issue batch-create --file tickets.json --plan plan.json --apply --json
+```
+
+Review the profile, workspace, user, team, generated UUIDs and exact input in `data`. The plan contains issue text. Keep it private. Apply re-resolves the specification and refuses changed inputs or previously used UUIDs. One batch uses one transaction and never splits into smaller writes. Blocking links are separate operations.
+
+If the response is lost, recheck with the same `--file` and `--plan` without `--apply`. Inspect any existing issues before retrying. Keep the original plan because a fresh preview generates new UUIDs and can duplicate an earlier batch. Use `data.result` to match local keys to created identifiers and URLs.
+
 ## Releasing
 
 Maintainers publish from annotated version tags. The tag must match `package.json` version.
