@@ -307,6 +307,11 @@ export interface IssueSummary {
   updatedAt: string;
   startedTriageAt: string | null;
   triagedAt: string | null;
+  snoozedUntilAt: string | null;
+  slaStartedAt: string | null;
+  slaMediumRiskAt: string | null;
+  slaHighRiskAt: string | null;
+  slaBreachesAt: string | null;
   startedAt: string | null;
   completedAt: string | null;
   canceledAt: string | null;
@@ -344,6 +349,11 @@ const ISSUE_FIELDS = /* GraphQL */ `
   updatedAt
   startedTriageAt
   triagedAt
+  snoozedUntilAt
+  slaStartedAt
+  slaMediumRiskAt
+  slaHighRiskAt
+  slaBreachesAt
   startedAt
   completedAt
   canceledAt

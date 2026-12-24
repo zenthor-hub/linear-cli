@@ -21,6 +21,12 @@ import { resolveLabels } from "./labels.ts";
 import { parsePriority } from "./shared.ts";
 
 export interface IssueSearchFilters {
+  hasDelegate?: boolean;
+  noDelegate?: boolean;
+  delegateId?: string;
+  slaStatus?: string[];
+  snoozed?: boolean;
+  notSnoozed?: boolean;
   priority?: string;
   label?: string[];
   cycle?: string;
@@ -43,6 +49,7 @@ export interface IssueSearchFilters {
 }
 
 const MAX_PAGES = 1000;
+const SLA_STATUSES = ["Breached", "Completed", "Failed", "HighRisk", "LowRisk", "MediumRisk"];
 const STATE_TYPES = [
   "triage",
   "backlog",
@@ -87,6 +94,39 @@ export function searchFilters(options: IssueSearchOptions): Record<string, unkno
   const filter: Record<string, unknown> = {};
   if (options.blocked && options.unblocked) {
     throw new ConfigError("Use either --blocked or --unblocked.");
+  }
+  if (
+    [options.hasDelegate, options.noDelegate, options.delegateId !== undefined].filter(Boolean)
+      .length > 1
+  ) {
+    throw new ConfigError("Choose only one of --has-delegate, --no-delegate or --delegate-id.");
+  }
+  if (options.delegateId !== undefined) {
+    const id = options.delegateId.trim();
+    if (!z.guid().safeParse(id).success) throw new ConfigError("--delegate-id requires a UUID.");
+    filter.delegate = { id: { eq: id } };
+  } else if (options.hasDelegate || options.noDelegate) {
+    filter.delegate = { null: Boolean(options.noDelegate) };
+  }
+  if (options.slaStatus?.length) {
+    const statuses = options.slaStatus.map((value) => {
+      const key = value
+        .trim()
+        .toLowerCase()
+        .replace(/^(low|medium|high)-risk$/, "$1risk");
+      const status = SLA_STATUSES.find((candidate) => candidate.toLowerCase() === key);
+      if (!status) throw new ConfigError(`--sla-status must be one of ${SLA_STATUSES.join(", ")}.`);
+      return status;
+    });
+    filter.slaStatus = { in: statuses };
+  }
+  if (options.snoozed && options.notSnoozed) {
+    throw new ConfigError("Use either --snoozed or --not-snoozed.");
+  }
+  if (options.snoozed || options.notSnoozed) {
+    const cutoff = new Date().toISOString();
+    if (options.snoozed) filter.snoozedUntilAt = { gt: cutoff };
+    else filter.or = [{ snoozedUntilAt: { null: true } }, { snoozedUntilAt: { lte: cutoff } }];
   }
   if (options.stateType?.length) {
     if (options.state !== undefined) throw new ConfigError("Use either --state or --state-type.");

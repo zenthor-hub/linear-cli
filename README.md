@@ -216,12 +216,20 @@ Use `linear` for tickets. Use `linear-admin` for workspace/admin tasks. Keep raw
 
 ```bash
 linear issue search --creator me --created-since 2026-03-01 --created-before 2026-04-01 --json
+linear issue search --state-type triage --not-snoozed --no-delegate --json
+linear issue search --query export --has-delegate --sla-status high-risk --sla-status breached --json
 linear issue search --query export --completed-since 2026-03-01 --completed-before 2026-04-01
 ```
 
 Filter by creator (email, name, ID or `me`) and by creation, update or completion time. Each `--*-since` includes the start and each `--*-before` excludes the end. Dates mean midnight UTC. ISO timestamps require a timezone. Reopening an issue clears `completedAt`, so completion searches only report current completions.
 
-Search tables show lifecycle dates. Use `issue get` or `--json` for full timestamps. Both commands include the creator and read-only delegate.
+Choose one of `--has-delegate`, `--no-delegate` or `--delegate-id <uuid>`. Combine it with `--assignee` to check ownership separately.
+
+Repeat `--sla-status` to match any of `low-risk`, `medium-risk`, `high-risk`, `breached`, `completed` or `failed`. Linear filters by status. Search and issue detail return the SLA deadline (`slaBreachesAt`), start and risk timestamps in JSON.
+
+Use `--snoozed` for issue snoozes ending after the search starts or `--not-snoozed` for absent or expired snoozes. Both use a single cutoff across pages and ignore inbox notification snoozes. Add `--state-type triage` to restrict the workflow state.
+
+Search tables show lifecycle dates and full SLA deadline and snooze timestamps when present. Use `issue get` or `--json` for full timestamps. Both commands include the creator and read-only delegate.
 
 Combine filters with or without `--query`. Use `--blocked` for issues with open blockers and `--blocking` for issues blocking open work. `--unblocked` only checks for the absence of open blockers. Pair it with `--state-type` to select a workflow stage across teams. `--include-dependencies` lists open issues in each direction as `dependencies.blockedBy` and `dependencies.blocks`.
 
