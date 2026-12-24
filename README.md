@@ -90,6 +90,8 @@ linear issue relation list STU-123
 linear issue relation create STU-123 --type blocks --related STU-124
 linear project list --team STU
 linear project get Transcriptor
+linear project create --team STU --name "Export" --description "Ship export" --status Planned --priority urgent --json
+linear project update Transcriptor --team STU --priority high --json
 linear project update Transcriptor --description "Updated summary"
 linear project update Transcriptor --status Paused --start-date 2026-02-01 --target-date 2026-04-01 --apply
 linear project post-update Transcriptor --body-file ./status.md --health onTrack
@@ -173,6 +175,9 @@ This CLI is intentionally **not** a full Linear API client. Linear’s public sc
 - `--dry-run` is the default for bulk or destructive commands.
 - `--apply` is required to perform mutations with broad impact.
 - Print affected entity IDs before applying a mutation.
+- `project create` requires one team and a name. The CLI checks for matching names on that team, including archived projects, ignoring case and surrounding whitespace. After an uncertain write, check `project get` before retrying.
+- `project create` and `project update` accept `--priority` as `none` (0), `urgent` (1), `high` (2), `medium` or `normal` (3), or `low` (4). Both `project get` and `project list` return `priority` and `priorityLabel` in JSON.
+- To link an existing issue, use `linear issue update STU-123 --project PROJECT_ID --json`. Review the dry run for each write before adding `--apply`.
 - Project updates resolve the project and fetch current state before planning; unchanged project fields are reported as a no-op.
 - Project lists, project-filtered issue searches, and recent-update listings exclude archived projects by default; direct project reads and mutations retain explicit-reference access to archived projects.
 - Require explicit IDs for deletion commands.

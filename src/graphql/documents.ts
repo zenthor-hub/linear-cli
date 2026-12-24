@@ -240,20 +240,16 @@ export interface ProjectReference {
   archivedAt: string | null;
   state: string;
   status: ProjectStatus;
+  priority: number;
+  priorityLabel: string;
 }
 
-export interface Project {
-  id: string;
-  name: string;
-  url: string;
-  archivedAt: string | null;
+export interface Project extends ProjectReference {
   description: string | null;
-  state: string;
-  status: ProjectStatus;
   health: ProjectUpdateHealth | null;
   startDate: string | null;
   targetDate: string | null;
-  projectUpdates: ProjectUpdate[];
+  projectUpdates: ProjectUpdatesResult["projectUpdates"];
 }
 
 export interface Cycle {
@@ -708,6 +704,8 @@ const PROJECT_REFERENCE_FIELDS = /* GraphQL */ `
   name
   url
   archivedAt
+  priority
+  priorityLabel
   state
   status {
     id
@@ -717,20 +715,11 @@ const PROJECT_REFERENCE_FIELDS = /* GraphQL */ `
 `;
 
 const PROJECT_FIELDS = /* GraphQL */ `
-  id
-  name
-  url
-  archivedAt
+  ${PROJECT_REFERENCE_FIELDS}
   description
-  state
   health
   startDate
   targetDate
-  status {
-    id
-    name
-    type
-  }
   projectUpdates(first: 5, orderBy: updatedAt) {
     nodes { ${PROJECT_UPDATE_FIELDS} }
     pageInfo { hasNextPage endCursor }
@@ -816,6 +805,19 @@ export interface ProjectStatusesResult {
     nodes: ProjectStatus[];
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
   };
+}
+
+export const PROJECT_CREATE = /* GraphQL */ `
+  mutation ProjectCreate($input: ProjectCreateInput!) {
+    projectCreate(input: $input) {
+      success
+      project { ${PROJECT_FIELDS} }
+    }
+  }
+`;
+
+export interface ProjectCreateResult {
+  projectCreate: { success: boolean; project: Project | null };
 }
 
 export const PROJECT_UPDATE = /* GraphQL */ `

@@ -16,6 +16,28 @@ export async function credentialOptions(debug?: boolean) {
   return { credential: await resolveCredential(), debug };
 }
 
+const PRIORITY_BY_LABEL: Record<string, number> = {
+  none: 0,
+  urgent: 1,
+  high: 2,
+  normal: 3,
+  medium: 3,
+  low: 4,
+};
+
+export function parsePriority(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (/^[0-4]$/.test(normalized)) return Number(normalized);
+  const priority = PRIORITY_BY_LABEL[normalized];
+  if (typeof priority !== "number") {
+    throw new ConfigError(
+      "Priority must be one of none, urgent, high, medium, normal, low, or 0-4.",
+    );
+  }
+  return priority;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Linear slugIds are short lowercase hex strings (12 chars today). */
 const SLUG_ID_RE = /^[0-9a-f]{8,32}$/i;

@@ -125,10 +125,13 @@ Mutation detection is AST-based: mutation operations require `--apply`.
 
 ### Project workflows
 
-Project reads include health, start/target dates, and the five most recent updates in JSON output. Human-readable output remains a compact summary. Project mutations resolve the project, fetch current state, print the affected ID/input/planned changes, and execute only with `--apply`:
+Project lists and details return `priority` and `priorityLabel`. Details also include health, start/target dates and the five most recent updates. Project mutations execute only with `--apply`.
+
+`project create` resolves the team and optional status, checks for same-name projects accessible to that team (including archived projects), and previews the `ProjectCreateInput`. This check cannot prevent concurrent creates. Use the returned project ID to link existing issues. Updates fetch current state before planning changes.
 
 ```bash
-linear project update Transcriptor --description-file ./description.md
+linear project create --team STU --name "Export" --status Planned --priority urgent --description-file ./summary.md
+linear project update Transcriptor --description-file ./description.md --priority high
 linear project update Transcriptor --status Paused --start-date 2026-02-01 --apply
 linear project post-update Transcriptor --body-file ./status.md --health atRisk
 linear project updates Transcriptor --limit 10

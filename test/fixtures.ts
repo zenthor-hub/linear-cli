@@ -143,12 +143,14 @@ export function projectNode(overrides: Record<string, unknown> = {}) {
     url: "https://linear.app/mirelo/project/transcriptor",
     archivedAt: null,
     description: "Transcription work",
+    priority: 2,
+    priorityLabel: "High",
     state: "started",
     status: { id: "ps1", name: "In Progress", type: "started" },
     health: "onTrack",
     startDate: "2026-01-01",
     targetDate: "2026-03-31",
-    projectUpdates: [],
+    projectUpdates: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
     ...overrides,
   };
 }
