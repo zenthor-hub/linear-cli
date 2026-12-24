@@ -56,6 +56,7 @@ import {
   postProjectUpdate,
   updateProject,
   type ProjectCreateOptions,
+  type ProjectListOptions,
   type ProjectUpdateOptions,
 } from "./commands/projects.ts";
 import { ConfigError } from "./errors.ts";
@@ -598,21 +599,33 @@ project
   .command("list")
   .description("List projects")
   .option("--team <team>", "filter to projects accessible by team key/name/ID")
+  .option("--name <text>", "match part of the name, ignoring case")
+  .option("--lead <user>", "lead email, name, ID or me")
+  .option("--status <status>", "unique status name, type or ID (use project statuses for IDs)")
+  .option("--health <health>", "onTrack, atRisk, offTrack, outdated or noUpdate")
+  .option("--priority <priority>", "priority label or 0-4")
+  .option("--start-from <date>", "start on or after YYYY-MM-DD")
+  .option("--start-to <date>", "start on or before YYYY-MM-DD")
+  .option("--target-from <date>", "target on or after YYYY-MM-DD")
+  .option("--target-to <date>", "target on or before YYYY-MM-DD")
+  .option("--violated-dependencies", "only projects with violated dependencies")
   .option("--include-archived", "include archived projects")
   .option("--limit <n>", "max projects to return", (v) => Number(v))
-  .action(async function (
-    this: Command,
-    opts: { team?: string; includeArchived?: boolean; limit?: number },
-  ) {
+  .option("--after <cursor>", "continue the same list after pageInfo.endCursor")
+  .action(async function (this: Command, opts: ProjectListOptions) {
     const g = globals(this);
     await run(
       "project.list",
       g,
       () => listProjects({ ...opts, debug: g.debug }),
-      (data) => {
-        const { rows, columns } = formatProjectsList(data);
-        return renderTable(rows, columns);
+      ({ nodes, pageInfo }) => {
+        const { rows, columns } = formatProjectsList(nodes);
+        const more = pageInfo.hasNextPage
+          ? `\nMore projects available. Continue with --after ${pageInfo.endCursor}`
+          : "";
+        return renderTable(rows, columns) + more;
       },
+      (operation, { nodes, pageInfo }) => ({ ...successEnvelope(operation, nodes), pageInfo }),
     );
   });
 
