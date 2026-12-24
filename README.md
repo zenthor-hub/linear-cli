@@ -86,6 +86,9 @@ linear issue attachments STU-123 --limit 25 --json
 linear issue attachments --branch dev/stu-123-fix-export --github-prs --json
 linear issue search --team STU --state "In Progress" --limit 25
 linear issue search --query "export flow" --team STU
+linear issue search --team STU --priority urgent --label bug --cycle active --json
+linear issue search --state-type unstarted --unblocked --include-dependencies --json
+linear issue search --parent STU-993 --due-before 2026-03-01 --updated-since 2026-02-01 --json
 linear issue search --project Transcriptor --limit 25
 linear issue update STU-123 --state Done --assignee me
 linear issue update STU-123 --project Transcriptor --cycle active --due-date 2026-03-01
@@ -167,6 +170,12 @@ linear-admin users list --include-archived
 ```
 
 Use `linear` for tickets. Use `linear-admin` for workspace/admin tasks. Keep raw GraphQL available under `linear-admin` as an escape hatch so one-off admin work does not force a permanent command.
+
+### Issue search
+
+Combine filters with or without `--query`. Use `--blocked` for issues with open blockers and `--blocking` for issues blocking open work. `--unblocked` only checks for the absence of open blockers. Pair it with `--state-type` to select a workflow stage across teams. `--include-dependencies` lists open issues in each direction as `dependencies.blockedBy` and `dependencies.blocks`.
+
+JSON keeps the issue array in `data`. If `pageInfo.hasNextPage` is true, repeat the search with `--after <pageInfo.endCursor>` to check more candidates. Check `children.pageInfo` and `labels.pageInfo` on each issue to see whether either list extends past 50 entries.
 
 ### Coverage note
 
