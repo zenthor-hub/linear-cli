@@ -45,6 +45,11 @@ import {
 } from "./commands/issues.ts";
 import { createLabel, formatLabelsList, listLabels } from "./commands/labels.ts";
 import {
+  formatProjectDependencies,
+  listProjectDependencies,
+  type DependencyOptions,
+} from "./commands/project-dependencies.ts";
+import {
   createProject,
   formatProject,
   formatProjectUpdatesList,
@@ -757,6 +762,25 @@ project
         const { rows, columns } = formatProjectUpdatesList(data.updates);
         return `${data.project.name} updates (${data.updates.length})\n${renderTable(rows, columns)}`;
       },
+    );
+  });
+
+project
+  .command("dependencies")
+  .description("Inspect incoming and outgoing project relations")
+  .argument("<project>", "project name or ID")
+  .option("--team <team>", "disambiguate the project by team key/name/ID")
+  .option("--include-archived", "include archived projects and relations")
+  .option("--limit <n>", "max relations per direction (default 50, maximum 500)", Number)
+  .option("--incoming-after <cursor>", "resume incoming relations")
+  .option("--outgoing-after <cursor>", "resume outgoing relations")
+  .action(async function (this: Command, ref: string, opts: DependencyOptions) {
+    const g = globals(this);
+    await run(
+      "project.dependencies",
+      g,
+      () => listProjectDependencies(ref, { ...opts, debug: g.debug }),
+      formatProjectDependencies,
     );
   });
 

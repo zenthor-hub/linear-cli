@@ -216,6 +216,12 @@ linear issue update STU-123 --milestone none --json
 - Create and update accept `--name`, `--description` or `--description-file PATH|-`, and `--target-date YYYY-MM-DD`. Use `none` to clear the date on update. Names are checked across the project, including archived milestones, ignoring case and surrounding whitespace. After an uncertain write, list milestones before retrying.
 - Use a milestone name or ID in the specified project. Issue updates default to the current project. A change of project clears the old milestone unless you supply a replacement. `--milestone none` clears an assignment on update or finds issues without a milestone on search. Use the milestone ID for a milestone named `None`.
 
+### Project dependencies
+
+`linear project dependencies "Export" --team STU --limit 25 --json` reads relations by project name or ID. Omit `--team` for a unique reference. Use `--include-archived` to include archived projects and relations.
+
+`data.incoming` and `data.outgoing` each return up to 50 nodes by default (maximum 500 per direction). When `pageInfo.hasNextPage` is true, pass that side’s `pageInfo.endCursor` to `--incoming-after` or `--outgoing-after`. A side without a cursor starts over. Direction follows source and target. The CLI preserves both milestones, raw anchors and relation type without inferring blockers.
+
 ## Issue Mutations
 
 Issue mutations are dry-run by default. A dry-run resolves references and returns the planned GraphQL input without changing Linear.
