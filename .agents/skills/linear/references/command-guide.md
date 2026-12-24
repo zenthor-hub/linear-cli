@@ -170,6 +170,14 @@ linear-admin users list --inactive --json
 
 Do not combine mutually exclusive filters such as `--private` with `--public`, or `--active` with `--inactive`.
 
+## Saved custom views
+
+Use `linear view list --json` to discover accessible views and `linear view get "Exact name" --json` to inspect one. Use the UUID for duplicate names or project/initiative-scoped views omitted from discovery.
+
+Run `linear view issues VIEW_UUID --json` for Issue views or `linear view projects VIEW_UUID --json` for Project views. Initiative and FeedItem views support inspection only. Keep the same profile and view when continuing with `--after CURSOR` from `pageInfo.endCursor` while `pageInfo.hasNextPage` is true. Set `--limit N` to change the default of 50 rows.
+
+Linear applies the saved filters and API ordering, which may differ from app sorting. Team views include subteam projects and exclude subteam issues by default.
+
 ## Project planning
 
 ```bash

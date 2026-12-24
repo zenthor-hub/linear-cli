@@ -1200,6 +1200,72 @@ export interface ListedProject extends ProjectReference {
   targetDateResolution: DateResolution;
 }
 
+const CUSTOM_VIEW_FIELDS = /* GraphQL */ `
+  id name modelName description shared team { id key } owner { id name }
+`;
+
+export const VIEW_LIST_QUERY = /* GraphQL */ `
+  query ViewList($first: Int!, $after: String, $filter: CustomViewFilter) {
+    customViews(first: $first, after: $after, filter: $filter) {
+      nodes { ${CUSTOM_VIEW_FIELDS} }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`;
+
+export const VIEW_GET_QUERY = /* GraphQL */ `
+  query ViewGet($id: String!) {
+    customView(id: $id) { ${CUSTOM_VIEW_FIELDS} }
+  }
+`;
+
+export const VIEW_ISSUES_QUERY = /* GraphQL */ `
+  query ViewIssues($id: String!, $first: Int!, $after: String) {
+    customView(id: $id) {
+      id
+      modelName
+      issues(first: $first, after: $after) {
+        nodes {
+          id
+          identifier
+          title
+          url
+          state {
+            name
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+
+export const VIEW_PROJECTS_QUERY = /* GraphQL */ `
+  query ViewProjects($id: String!, $first: Int!, $after: String) {
+    customView(id: $id) {
+      id
+      modelName
+      projects(first: $first, after: $after) {
+        nodes {
+          id
+          name
+          url
+          status {
+            name
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+
 export const PROJECT_LIST_QUERY = /* GraphQL */ `
   query ProjectList($first: Int!, $after: String, $filter: ProjectFilter, $includeArchived: Boolean) {
     projects(first: $first, after: $after, filter: $filter, includeArchived: $includeArchived) {
