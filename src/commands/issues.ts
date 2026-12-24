@@ -650,6 +650,8 @@ function buildIssueUpdatePlan(
   }
   applyScalarChange(input, plannedChanges, "dueDate", issue.dueDate ?? null, dueDate);
   applyScalarChange(input, plannedChanges, "estimate", issue.estimate ?? null, estimate);
+  // The destination may use a different estimate scale even for the same value.
+  if (input.teamId && estimate !== undefined) input.estimate = estimate;
   applyLabelChanges(input, plannedChanges, issue, labels, addLabels, removeLabels);
 
   return { input, plannedChanges };

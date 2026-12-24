@@ -850,6 +850,33 @@ describe("offline issue workflow execution", () => {
     }
   });
 
+  test("validates and verifies an explicit unchanged estimate when moving teams", async () => {
+    const source = (estimate: number) =>
+      issueLookupResponse(
+        issueNode({
+          team: { id: "old", key: "OLD", name: "Old" },
+          estimate,
+        }),
+      );
+    const settings = teamEstimates("t1", { issueEstimationAllowZero: false });
+    await withMockGraphql([source(0), teamsResponse(), settings], async (requests) => {
+      await expect(
+        updateIssue("STU-123", { team: "STU", estimate: "0", apply: true }),
+      ).rejects.toThrow(/zero/);
+      expect(requests.at(-1)?.variables).toEqual({ id: "t1" });
+    });
+    const issue = issueNode({ identifier: "STU-456", estimate: 5 });
+    await withMockGraphql(
+      [source(4), teamsResponse(), settings, { issueUpdate: { success: true, issue } }],
+      async (requests) => {
+        await expect(
+          updateIssue("STU-123", { team: "STU", estimate: "4", apply: true }),
+        ).rejects.toThrow(/STU-456 requested 4, returned 5/);
+        expect(requests.at(-1)?.variables.input).toMatchObject({ teamId: "t1", estimate: 4 });
+      },
+    );
+  });
+
   test("checks single issue estimates after successful writes", async () => {
     const issue = issueNode({ estimate: 5 });
     await withMockGraphql(
