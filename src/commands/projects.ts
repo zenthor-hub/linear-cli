@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { ConfigError } from "../errors.ts";
+import { ConfigError, ConflictError } from "../errors.ts";
 import { executeGraphql } from "../graphql/client.ts";
 import {
   PROJECT_BY_ID_QUERY,
@@ -12,6 +12,7 @@ import {
   PROJECT_UPDATES_QUERY,
   PROJECTS_QUERY,
   PROJECTS_DETAIL_QUERY,
+  type ListedProjectStatus,
   type Project,
   type ProjectByIdResult,
   type ProjectCreateResult,
@@ -28,9 +29,11 @@ import {
   type ProjectsResult,
 } from "../graphql/documents.ts";
 import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
+import { unifiedDiff } from "../output/diff.ts";
 import { parsePositiveLimit } from "./issues.ts";
-import { credentialOptions, parsePriority, singleMatch } from "./shared.ts";
+import { credentialOptions, parsePriority, readTextInput, singleMatch } from "./shared.ts";
 import { resolveTeam } from "./teams.ts";
+import { resolveUser } from "./users.ts";
 
 export interface ProjectCommandOptions {
   debug?: boolean;
@@ -40,6 +43,9 @@ export interface ProjectCommandOptions {
 }
 
 interface ProjectWriteOptions {
+  lead?: string;
+  content?: string;
+  contentFile?: string;
   description?: string;
   descriptionFile?: string;
   status?: string;
@@ -54,12 +60,15 @@ export interface ProjectCreateOptions extends ProjectWriteOptions {
 }
 
 export interface ProjectUpdateOptions extends ProjectCommandOptions, ProjectWriteOptions {
+  expectUpdatedAt?: string;
   name?: string;
   startDate?: string;
   targetDate?: string;
 }
 
 export interface ProjectMutationData {
+  readUpdatedAt: string;
+  contentChange?: { diff: string };
   applied: boolean;
   project: Project;
   input: Record<string, unknown>;
@@ -105,7 +114,10 @@ async function readOptionalText(
   });
 }
 
-function parseProjectDate(value: string | undefined, field: string): string | null | undefined {
+export function parseProjectDate(
+  value: string | undefined,
+  field: string,
+): string | null | undefined {
   if (value === undefined) return undefined;
   const normalized = value.trim().toLowerCase();
   if (["none", "null", "clear"].includes(normalized)) return null;
@@ -206,7 +218,7 @@ export async function resolveProjectReference(
   ref: string,
   options: ProjectCommandOptions = {},
 ): Promise<ProjectReference> {
-  const team = options.team ? await resolveTeam(options.team, options) : undefined;
+  const team = options.team === undefined ? undefined : await resolveTeam(options.team, options);
   return resolveProjectReferenceInScope(ref, {
     team,
     includeArchived: options.includeArchived ?? false,
@@ -237,16 +249,21 @@ export async function getProject(
   options: ProjectCommandOptions = {},
 ): Promise<Project> {
   const includeArchived = options.includeArchived ?? true;
-  // Direct lookup by ID cannot enforce a team filter.
-  if (/^[0-9a-f-]{20,}$/i.test(ref) && options.team === undefined) {
-    const data = await executeGraphql<ProjectByIdResult>(
+  // Scope the lookup before fetching full Markdown and team details.
+  if (/^[0-9a-f-]{20,}$/i.test(ref)) {
+    const id =
+      options.team === undefined
+        ? ref
+        : (await resolveProjectReference(ref, { ...options, includeArchived })).id;
+    const { project } = await executeGraphql<ProjectByIdResult>(
       PROJECT_BY_ID_QUERY,
-      { id: ref },
+      { id },
       await credentialOptions(options.debug),
     );
-    if (data.project && (includeArchived || data.project.archivedAt === null)) {
-      return data.project;
+    if (!project || (!includeArchived && project.archivedAt !== null)) {
+      throw new ConfigError(`No project found for: ${ref}`);
     }
+    return project;
   }
 
   const team = options.team === undefined ? undefined : await resolveTeam(options.team, options);
@@ -255,7 +272,7 @@ export async function getProject(
     (data) => data.projects,
     await credentialOptions(options.debug),
     {
-      filter: projectFilter(team),
+      filter: { ...projectFilter(team), name: { eqIgnoreCase: ref } },
       includeArchived,
     },
   );
@@ -279,8 +296,8 @@ export async function listProjectStatuses(
     debug?: boolean;
     includeArchived?: boolean;
   } = {},
-): Promise<ProjectStatus[]> {
-  return fetchAllNodes<ProjectStatus, ProjectStatusesResult>(
+): Promise<ListedProjectStatus[]> {
+  return fetchAllNodes<ListedProjectStatus, ProjectStatusesResult>(
     PROJECT_STATUSES_QUERY,
     (data) => data.projectStatuses,
     await credentialOptions(options.debug),
@@ -316,18 +333,31 @@ async function resolveProjectFields(options: ProjectWriteOptions) {
     "description",
   );
   validateProjectDescription(description);
+  const content = await readTextInput(options.content, options.contentFile, {
+    inline: "content",
+    file: "content-file",
+  });
+  if (content !== undefined && !content.trim()) {
+    throw new ConfigError("Project overview content cannot be empty.");
+  }
+  const lead =
+    options.lead === undefined
+      ? undefined
+      : options.lead.trim().toLowerCase() === "none"
+        ? null
+        : await resolveUser(options.lead, { debug: options.debug });
   const status =
     options.status === undefined
       ? undefined
       : await resolveProjectStatus(options.status, { debug: options.debug });
-  return { description, status, priority };
+  return { description, status, priority, lead, content };
 }
 
 export async function createProject(options: ProjectCreateOptions) {
   const name = options.name.trim();
   if (!name) throw new ConfigError("Project name cannot be empty.");
   if (!options.team.trim()) throw new ConfigError("Project team is required.");
-  const { description, status, priority } = await resolveProjectFields(options);
+  const { description, status, priority, lead, content } = await resolveProjectFields(options);
   const team = await resolveTeam(options.team.trim(), options);
   const credentials = await credentialOptions(options.debug);
   const normalized = name.toLowerCase();
@@ -356,6 +386,8 @@ export async function createProject(options: ProjectCreateOptions) {
     teamIds: [team.id],
     ...(description !== undefined && { description }),
     ...(status && { statusId: status.id }),
+    ...(lead && { leadId: lead.id }),
+    ...(content !== undefined && { content }),
     ...(priority !== undefined && { priority }),
   };
   if (!options.apply) return { applied: false, team, input } as const;
@@ -395,7 +427,7 @@ function buildProjectUpdatePlan(
 } {
   const input: Record<string, unknown> = {};
   const plannedChanges: Record<string, { from: unknown; to: unknown }> = {};
-  const { description, status, priority } = fields;
+  const { description, status, priority, lead, content } = fields;
 
   applyProjectScalarChange(input, plannedChanges, "name", project.name, options.name);
   applyProjectScalarChange(input, plannedChanges, "priority", project.priority, priority);
@@ -406,6 +438,17 @@ function buildProjectUpdatePlan(
     project.description ?? null,
     description,
   );
+  if (lead !== undefined && (lead?.id ?? null) !== (project.lead?.id ?? null)) {
+    input.leadId = lead?.id ?? null;
+    plannedChanges.lead = { from: project.lead?.name ?? null, to: lead?.name ?? null };
+  }
+  if (content !== undefined && content !== project.content) {
+    input.content = content;
+    plannedChanges.content = {
+      from: `${project.content?.length ?? 0} chars`,
+      to: `${content.length} chars`,
+    };
+  }
   if (status && status.id !== project.status.id) {
     input.statusId = status.id;
     plannedChanges.status = { from: project.status.name, to: status.name };
@@ -432,7 +475,18 @@ export async function updateProject(
   ref: string,
   options: ProjectUpdateOptions = {},
 ): Promise<ProjectMutationData> {
+  const expected = options.expectUpdatedAt?.trim();
+  if (options.expectUpdatedAt !== undefined && !expected) {
+    throw new ConfigError("--expect-updated-at cannot be empty.");
+  }
   const project = await getProject(ref, options);
+  if (expected !== undefined && expected !== project.updatedAt) {
+    throw new ConflictError(
+      "Project changed since the preview. Read it again and review a new diff.",
+      expected,
+      project.updatedAt,
+    );
+  }
   if (options.name !== undefined && !options.name.trim()) {
     throw new ConfigError("Project name cannot be empty.");
   }
@@ -447,8 +501,39 @@ export async function updateProject(
     targetDate,
   );
 
+  const contentChange =
+    typeof input.content === "string"
+      ? {
+          diff: unifiedDiff(project.content ?? "", input.content, {
+            from: `a/${project.id}`,
+            to: `b/${project.id}`,
+          }),
+        }
+      : undefined;
+  const plan = { project, input, plannedChanges, readUpdatedAt: project.updatedAt, contentChange };
   if (Object.keys(input).length === 0 || !options.apply) {
-    return { applied: false, project, input, plannedChanges };
+    return { applied: false, ...plan };
+  }
+
+  if (contentChange) {
+    if (!expected) {
+      throw new ConfigError(
+        "Overview edits with --apply require --expect-updated-at <readUpdatedAt from the dry run>.",
+      );
+    }
+    // Linear has no atomic version check. Re-read by ID immediately before writing.
+    const { project: fresh } = await executeGraphql<ProjectByIdResult>(
+      PROJECT_BY_ID_QUERY,
+      { id: project.id },
+      await credentialOptions(options.debug),
+    );
+    if (!fresh || fresh.updatedAt !== expected || fresh.content !== project.content) {
+      throw new ConflictError(
+        "Project changed while preparing the edit. Nothing was written.",
+        expected,
+        fresh?.updatedAt ?? "unavailable",
+      );
+    }
   }
 
   const result = await executeGraphql<ProjectUpdateResult>(
@@ -461,9 +546,7 @@ export async function updateProject(
   }
   return {
     applied: true,
-    project,
-    input,
-    plannedChanges,
+    ...plan,
     result: result.projectUpdate.project,
   };
 }
@@ -532,6 +615,10 @@ export function formatProject(project: Project): string {
     project.name,
     `Status: ${project.status.name} (${project.status.type})`,
     `Priority: ${project.priorityLabel}`,
+    `Lead: ${project.lead?.name ?? "(none)"}`,
+    `Progress: ${Math.round(project.progress * 100)}%`,
+    `Teams: ${project.teams.nodes.map((team) => team.key).join(", ")}${project.teams.pageInfo.hasNextPage ? ", …" : ""}`,
+    `Updated: ${project.updatedAt}`,
     `State: ${project.state}`,
     `Health: ${project.health ?? "(none)"}`,
     `Dates: ${project.startDate ?? "(no start)"} -> ${project.targetDate ?? "(no target)"}`,
@@ -539,6 +626,7 @@ export function formatProject(project: Project): string {
     `Recent updates: ${updates.length}${latest ? ` (latest ${latest.health}, ${latest.createdAt.slice(0, 10)})` : ""}`,
     `URL: ${project.url}`,
     `ID: ${project.id}`,
+    `Overview:\n${project.content ?? "(none)"}`,
   ].join("\n");
 }
 
@@ -552,9 +640,11 @@ export function formatProjectsList(projects: ProjectReference[]): {
       status: project.status.name,
       priority: project.priorityLabel,
       state: project.state,
+      lead: project.lead?.name ?? "",
+      progress: `${Math.round(project.progress * 100)}%`,
       id: project.id,
     })),
-    columns: ["name", "status", "priority", "state", "id"],
+    columns: ["name", "status", "priority", "state", "lead", "progress", "id"],
   };
 }
 

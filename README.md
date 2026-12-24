@@ -103,11 +103,19 @@ linear issue create --team STU --parent STU-993 --title "Fix child flow"
 linear issue archive STU-123
 linear issue relation list STU-123
 linear issue relation create STU-123 --type blocks --related STU-124
+linear project statuses --json
 linear project list --team STU
 linear project get Transcriptor
 linear project create --team STU --name "Export" --description "Ship export" --status Planned --priority urgent --json
 linear project update Transcriptor --team STU --priority high --json
 linear project update Transcriptor --description "Updated summary"
+linear project update Transcriptor --lead me --content-file ./overview.md --json
+linear project milestone list --project Transcriptor --json
+linear project milestone create --project Transcriptor --name Beta --target-date 2027-01-15 --json
+linear project milestone update Beta --project Transcriptor --description-file ./beta.md --json
+linear issue create --team STU --title "Test export" --project Transcriptor --milestone Beta --json
+linear issue search --project Transcriptor --milestone Beta --json
+linear issue update STU-123 --milestone none --json
 linear project update Transcriptor --status Paused --start-date 2026-02-01 --target-date 2026-04-01 --apply
 linear project post-update Transcriptor --body-file ./status.md --health onTrack
 linear project updates Transcriptor --limit 10
@@ -198,6 +206,9 @@ This CLI is intentionally **not** a full Linear API client. Linear’s public sc
 - Print affected entity IDs before applying a mutation.
 - `project create` requires one team and a name. The CLI checks for matching names on that team, including archived projects, ignoring case and surrounding whitespace. After an uncertain write, check `project get` before retrying.
 - `project create` and `project update` accept `--priority` as `none` (0), `urgent` (1), `high` (2), `medium` or `normal` (3), or `low` (4). Both `project get` and `project list` return `priority` and `priorityLabel` in JSON.
+- `project statuses` lists status names, types and IDs. `project list` and `project get` show the lead and progress. `project get` also returns teams, the full Markdown overview (`content`) and `updatedAt`. Set `--lead` by email, name, ID or `me` on create or update. Use `--lead none` to clear it on update.
+- Use `--content` or `--content-file` on project create or update for a nonempty overview. An update replaces the full overview. Review `data.contentChange.diff`, then repeat the command with `--apply --expect-updated-at <data.readUpdatedAt>`. If the project changes, read it again and redo the preview. The final read and write are separate requests.
+- Milestones belong to one project. Creation and renaming check for matching names, including archived milestones. For issue creation and search, pair a milestone name or ID with `--project`. Updates can use the issue’s current project. Moving or clearing the project clears the old milestone unless you assign a new one. Use `--milestone none` to clear an assignment or search for unassigned issues. Use the milestone ID for a milestone named `None`.
 - To link an existing issue, use `linear issue update STU-123 --project PROJECT_ID --json`. Review the dry run for each write before adding `--apply`.
 - Project updates resolve the project and fetch current state before planning; unchanged project fields are reported as a no-op.
 - Project lists, project-filtered issue searches, and recent-update listings exclude archived projects by default; direct project reads and mutations retain explicit-reference access to archived projects.
