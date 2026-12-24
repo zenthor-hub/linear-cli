@@ -1,6 +1,8 @@
-import { ConfigError } from "../errors.ts";
+import { CliError, ConfigError } from "../errors.ts";
 import { executeGraphql } from "../graphql/client.ts";
 import {
+  LINK_URL,
+  LINK_GITHUB_PR,
   ISSUE_ATTACHMENTS_QUERY,
   ISSUE_BY_BRANCH_QUERY,
   type IssueAttachmentsResult,
@@ -10,7 +12,7 @@ import {
 import { fetchNodes } from "../graphql/paginate.ts";
 import { renderTable } from "../output/format.ts";
 import { whoami } from "./auth.ts";
-import { getIssue, parsePositiveLimit } from "./issues.ts";
+import { getIssueTarget, getIssue, parsePositiveLimit } from "./issues.ts";
 import { credentialOptions } from "./shared.ts";
 
 interface IssueReadOptions {
@@ -72,6 +74,19 @@ function githubPullRequestUrl(url: string): string | null {
   return `https://github.com/${owner}/${repo}/pull/${number}`;
 }
 
+function checkCursor(
+  pageInfo: { hasNextPage: boolean; endCursor: string | null },
+  cursors: Set<string>,
+) {
+  const { hasNextPage, endCursor } = pageInfo;
+  if (hasNextPage) {
+    if (!endCursor || cursors.has(endCursor)) {
+      throw new ConfigError("Invalid attachment pagination cursor.");
+    }
+    cursors.add(endCursor);
+  }
+}
+
 type AttachmentSummary = {
   id: string;
   sourceType: string | null;
@@ -91,13 +106,7 @@ export async function listIssueAttachments(
     (data) => {
       if (!data.issue) throw new ConfigError("Issue unavailable while listing attachments.");
       const { nodes, pageInfo } = data.issue.attachments;
-      const { hasNextPage, endCursor } = pageInfo;
-      if (hasNextPage) {
-        if (!endCursor || cursors.has(endCursor)) {
-          throw new ConfigError("Invalid attachment pagination cursor.");
-        }
-        cursors.add(endCursor);
-      }
+      checkCursor(pageInfo, cursors);
       return {
         pageInfo,
         nodes: nodes.map(({ id, sourceType, createdAt, url }) => ({
@@ -129,4 +138,66 @@ export function formatIssueAttachments(
   const { issue, attachments, hasMore } = data;
   const table = renderTable(attachments, ["id", "sourceType", "createdAt", "githubPullRequestUrl"]);
   return `${issue.identifier} attachments (${attachments.length}${hasMore ? ", more available" : ""})\n${table}`;
+}
+
+function linkKey(url: string) {
+  const pr = githubPullRequestUrl(url);
+  if (pr) return pr.toLowerCase();
+  return URL.canParse(url) ? new URL(url).href : url;
+}
+
+export async function linkIssue(
+  ref: string,
+  url: string,
+  options: { apply?: boolean; debug?: boolean } = {},
+) {
+  const invalid = new ConfigError("Expected an HTTPS URL without embedded credentials.");
+  if (
+    !/^https:\/\/[^/?#@]+(?:[/?#]|$)/i.test(url) ||
+    /[\s\\\p{Cc}]/u.test(url) ||
+    !URL.canParse(url)
+  )
+    throw invalid;
+  const parsed = new URL(url);
+  if (parsed.username || parsed.password) throw invalid;
+  const pr = githubPullRequestUrl(url);
+  if (!pr && parsed.hostname === "github.com" && /^\/[^/]+\/[^/]+\/pull\//i.test(parsed.pathname))
+    throw new ConfigError("Expected https://github.com/owner/repo/pull/number.");
+  const { id, identifier } = await getIssueTarget(ref, options);
+  const issue = { id, identifier };
+  const auth = await credentialOptions(options.debug);
+  const cursors = new Set<string>();
+  const key = linkKey(url);
+  const [existing] = await fetchNodes<{ id: string; url: string }, IssueAttachmentsResult>(
+    ISSUE_ATTACHMENTS_QUERY,
+    (data) => {
+      if (data.issue?.id !== issue.id) throw new ConfigError("Could not verify issue attachments.");
+      const { pageInfo } = data.issue.attachments;
+      checkCursor(pageInfo, cursors);
+      return data.issue.attachments;
+    },
+    auth,
+    { id: issue.id },
+    {
+      limit: 1,
+      match: (a) => linkKey(a.url) === key,
+      maxPagesExceededMessage: "Could not check all attachments.",
+    },
+  );
+  const plan = { issue, kind: pr ? "github-pr" : "url", target: pr ?? parsed.origin };
+  if (existing) return { ...plan, applied: false, duplicate: true, attachmentId: existing.id };
+  if (!options.apply) return { ...plan, applied: false, duplicate: false };
+  // A server error can echo the original URL. Never print it or log mutation variables.
+  const { link } = await executeGraphql<{
+    link: { success: boolean; attachment: { id: string; issue: { id: string } } };
+  }>(
+    pr ? LINK_GITHUB_PR : LINK_URL,
+    { issueId: issue.id, url: pr ?? url },
+    { ...auth, debug: false },
+  ).catch(() => {
+    throw new CliError("Link request failed. Check issue attachments before retrying.");
+  });
+  if (!link?.success || !link.attachment?.id || link.attachment.issue?.id !== issue.id)
+    throw new CliError("Could not confirm the link. Check issue attachments before retrying.");
+  return { ...plan, applied: true, duplicate: false, attachmentId: link.attachment.id };
 }

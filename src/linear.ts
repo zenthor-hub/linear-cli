@@ -3,6 +3,7 @@ import { Command } from "commander";
 
 import { addAuthCommands } from "./cli/auth.ts";
 import { addDocCommands } from "./cli/docs.ts";
+import { addIssueActivity } from "./cli/issue-activity.ts";
 import { addMilestoneCommands } from "./cli/milestones.ts";
 import { addNotificationCommands } from "./cli/notifications.ts";
 import { addGlobalOptions, collect, globals, run } from "./cli/shared.ts";
@@ -225,17 +226,20 @@ issue
     );
   });
 
+addIssueActivity(issue);
+
 issue
   .command("comment")
   .description("Comment on an issue (dry-run unless --apply)")
   .argument("<issue>", "issue identifier or UUID")
+  .option("--reply-to <comment-id>", "reply to a root comment on this issue")
   .option("--body <markdown>", "comment body")
   .option("--body-file <file>", "read comment body from a file")
   .option("--apply", "create the comment (dry-run by default)")
   .action(async function (
     this: Command,
     ref: string,
-    opts: { body?: string; bodyFile?: string; apply?: boolean },
+    opts: { body?: string; bodyFile?: string; replyTo?: string; apply?: boolean },
   ) {
     const g = globals(this);
     await run(

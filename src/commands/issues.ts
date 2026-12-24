@@ -48,6 +48,7 @@ import {
   type IssueSearchFilters,
   type IssueSearchHit,
 } from "./issue-search.ts";
+import { getThreadRoot } from "./issue-threads.ts";
 import { resolveLabels } from "./labels.ts";
 import { resolveMilestone } from "./milestones.ts";
 import { resolveProject, resolveProjectReference } from "./projects.ts";
@@ -769,14 +770,36 @@ export async function createIssue(options: IssueCreateOptions): Promise<IssueCre
   return { applied: true, input, result: result.issueCreate.issue };
 }
 
+export async function getIssueTarget(ref: string, options: IssueCommandOptions) {
+  if (!/^[a-z0-9-]+$/i.test(ref)) throw new ConfigError("Supply the issue identifier or UUID.");
+  const issue = await getIssue(ref, options);
+  if (
+    !issue.id ||
+    ![issue.identifier, issue.id].some((value) => value.toLowerCase() === ref.toLowerCase())
+  )
+    throw new ConfigError("Issue does not match the requested identifier or UUID.");
+  return issue;
+}
+
 export async function commentOnIssue(
   ref: string,
-  options: IssueCommandOptions & { body?: string; bodyFile?: string; apply?: boolean },
+  options: IssueCommandOptions & {
+    body?: string;
+    bodyFile?: string;
+    replyTo?: string;
+    apply?: boolean;
+  },
 ): Promise<IssueCommentData> {
-  const issue = await getIssue(ref, options);
+  const issue =
+    options.replyTo === undefined
+      ? await getIssue(ref, options)
+      : await getIssueTarget(ref, options);
   const body = await readOptionalText(options.body, options.bodyFile, "body");
   if (!body?.trim()) throw new ConfigError("Comment body is required. Use --body or --body-file.");
-  const input = { issueId: issue.id, body };
+  const input: { issueId: string; body: string; parentId?: string } = { issueId: issue.id, body };
+  if (options.replyTo !== undefined) {
+    input.parentId = (await getThreadRoot(options.replyTo, issue.id, options.debug)).id;
+  }
 
   if (!options.apply) return { applied: false, issue, input };
 

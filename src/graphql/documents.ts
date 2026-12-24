@@ -553,6 +553,7 @@ export interface IssueByBranchResult {
 export const ISSUE_ATTACHMENTS_QUERY = /* GraphQL */ `
   query IssueAttachments($id: String!, $after: String) {
     issue(id: $id) {
+      id
       attachments(first: 50, after: $after, includeArchived: false) {
         nodes {
           id
@@ -571,6 +572,7 @@ export const ISSUE_ATTACHMENTS_QUERY = /* GraphQL */ `
 
 export interface IssueAttachmentsResult {
   issue: {
+    id: string;
     attachments: {
       nodes: Array<{ id: string; createdAt: string; sourceType: string | null; url: string }>;
       pageInfo: { hasNextPage: boolean; endCursor: string | null };
@@ -618,6 +620,173 @@ export interface IssueUnarchiveResult {
     success: boolean;
     entity: { id: string; identifier: string; title: string; url: string } | null;
   };
+}
+
+export const LINK_GITHUB_PR = /* GraphQL */ `
+  mutation LinkGitHubPR($issueId: String!, $url: String!) {
+    link: attachmentLinkGitHubPR(issueId: $issueId, url: $url, linkKind: links) {
+      success
+      attachment {
+        id
+        issue {
+          id
+        }
+      }
+    }
+  }
+`;
+export const LINK_URL = /* GraphQL */ `
+  mutation LinkURL($issueId: String!, $url: String!) {
+    link: attachmentLinkURL(issueId: $issueId, url: $url) {
+      success
+      attachment {
+        id
+        issue {
+          id
+        }
+      }
+    }
+  }
+`;
+
+const THREAD_TARGET = /* GraphQL */ `id issueId parentId resolvedAt archivedAt`;
+export interface ThreadTarget {
+  id: string;
+  issueId: string | null;
+  parentId: string | null;
+  resolvedAt: string | null;
+  archivedAt: string | null;
+}
+
+export const ISSUE_THREAD_TARGET = /* GraphQL */ `
+  query IssueThreadTarget($id: String!) {
+    comment(id: $id) { ${THREAD_TARGET} }
+  }
+`;
+export const RESOLVE_THREAD = /* GraphQL */ `
+  mutation ResolveThread($id: String!) {
+    result: commentResolve(id: $id) {
+      success
+      comment { ${THREAD_TARGET} }
+    }
+  }
+`;
+export const REOPEN_THREAD = /* GraphQL */ `
+  mutation ReopenThread($id: String!) {
+    result: commentUnresolve(id: $id) {
+      success
+      comment { ${THREAD_TARGET} }
+    }
+  }
+`;
+
+const THREAD_FIELDS = /* GraphQL */ `
+  ${THREAD_TARGET}
+  body url createdAt updatedAt user { id name email }
+`;
+export type ThreadComment = IssueComment & ThreadTarget;
+export type ThreadRoot = ThreadComment & { children: Connection<ThreadComment> };
+
+export const ISSUE_THREADS_QUERY = /* GraphQL */ `
+  query IssueThreads($id: String!, $after: String) {
+    issue(id: $id) {
+      id
+      comments(first: 20, after: $after, filter: {parent: {null: true}}) {
+        nodes {
+          ${THREAD_FIELDS}
+          children(first: 10) {
+            nodes { ${THREAD_FIELDS} }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+`;
+export const THREAD_REPLIES_QUERY = /* GraphQL */ `
+  query ThreadReplies($id: String!, $after: String) {
+    comment(id: $id) {
+      ${THREAD_TARGET}
+      children(first: 50, after: $after) {
+        nodes { ${THREAD_FIELDS} }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+`;
+
+export const ISSUE_HISTORY_QUERY = /* GraphQL */ `
+  query IssueHistory($id: String!, $after: String) {
+    issue(id: $id) {
+      id
+      history(first: 50, after: $after) {
+        nodes {
+          id
+          createdAt
+          actor {
+            name
+          }
+          fromState {
+            name
+          }
+          toState {
+            name
+          }
+          fromAssignee {
+            name
+          }
+          toAssignee {
+            name
+          }
+          fromProject {
+            name
+          }
+          toProject {
+            name
+          }
+          fromPriority
+          toPriority
+          fromDueDate
+          toDueDate
+          addedLabels {
+            name
+          }
+          removedLabels {
+            name
+          }
+          updatedDescription
+          archived
+          trashed
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+type Named = { name: string };
+export interface HistoryEntry {
+  id: string;
+  createdAt: string;
+  actor: Named | null;
+  fromState: Named | null;
+  toState: Named | null;
+  fromAssignee: Named | null;
+  toAssignee: Named | null;
+  fromProject: Named | null;
+  toProject: Named | null;
+  fromPriority: number | null;
+  toPriority: number | null;
+  fromDueDate: string | null;
+  toDueDate: string | null;
+  addedLabels: Named[] | null;
+  removedLabels: Named[] | null;
+  updatedDescription: boolean | null;
+  archived: boolean | null;
+  trashed: boolean | null;
 }
 
 export const COMMENT_CREATE = /* GraphQL */ `
