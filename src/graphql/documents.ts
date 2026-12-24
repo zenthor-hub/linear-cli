@@ -305,6 +305,16 @@ export interface IssueSummary {
   previousIdentifiers: string[];
   createdAt: string;
   updatedAt: string;
+  startedTriageAt: string | null;
+  triagedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  canceledAt: string | null;
+  archivedAt: string | null;
+  autoClosedAt: string | null;
+  autoArchivedAt: string | null;
+  creator: IssueSummary["assignee"];
+  delegate: IssueSummary["assignee"];
   dueDate: string | null;
   estimate: number | null;
   team: { id: string; key: string; name: string };
@@ -331,6 +341,16 @@ const ISSUE_FIELDS = /* GraphQL */ `
   previousIdentifiers
   createdAt
   updatedAt
+  startedTriageAt
+  triagedAt
+  startedAt
+  completedAt
+  canceledAt
+  archivedAt
+  autoClosedAt
+  autoArchivedAt
+  creator { id name email }
+  delegate { id name email }
   dueDate
   estimate
   team { id key name }

@@ -1,7 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 
 import {
+  formatIssue,
   formatIssuesList,
+  getIssue,
   searchIssuePage,
   searchIssues,
   type IssueSearchOptions,
@@ -18,7 +20,7 @@ import {
   withMockGraphql,
 } from "./fixtures.ts";
 
-function page(nodes: unknown[], cursor: string | null = null) {
+function page<T>(nodes: T[], cursor: string | null = null) {
   return { nodes, pageInfo: { hasNextPage: cursor !== null, endCursor: cursor } };
 }
 
@@ -96,6 +98,83 @@ describe("issue search filters", () => {
     },
   );
 
+  test.each(["issues", "searchIssues"])("reports creator and lifecycle for %s", async (key) => {
+    const creator = { id: "u1", name: "Alex", email: "alex@example.com" };
+    const delegate = { id: "u2", name: "Bot", email: "bot@example.com" };
+    const completedAt = "2026-03-31T23:59:59.999Z";
+    const node = issueNode({ creator, delegate, completedAt });
+    const text = key === "searchIssues";
+    await withMockGraphql(
+      [text ? { users: page([creator]) } : { viewer: creator }, { [key]: page([node]) }],
+      async (requests) => {
+        const results = await searchIssues({
+          query: text ? "export" : undefined,
+          creator: text ? creator.email : "me",
+          createdSince: "2026-01-01",
+          createdBefore: "2026-02-01T01:00:00+02:00",
+          completedSince: "2026-02-28T19:00:00-05:00",
+          completedBefore: "2026-04-01",
+        });
+        expect(requests[0]?.query).toContain(text ? "users(" : "viewer");
+        expect(requests[1]?.variables.filter).toEqual({
+          creator: { id: { eq: creator.id } },
+          createdAt: { gte: "2026-01-01T00:00:00.000Z", lt: "2026-01-31T23:00:00.000Z" },
+          completedAt: { gte: "2026-03-01T00:00:00.000Z", lt: "2026-04-01T00:00:00.000Z" },
+        });
+        for (const field of [
+          "creator",
+          "delegate",
+          "startedAt",
+          "completedAt",
+          "canceledAt",
+          "archivedAt",
+        ]) {
+          expect(requests[1]?.query).toContain(field);
+        }
+        expect(results).toEqual([node]);
+        const table = formatIssuesList(results);
+        expect(table.columns).toEqual(
+          expect.arrayContaining(["creator", "delegate", "completedAt"]),
+        );
+        expect(table.rows[0]).toMatchObject({
+          creator: creator.email,
+          delegate: delegate.email,
+          completedAt: "2026-03-31",
+        });
+      },
+    );
+  });
+
+  test("shows lifecycle and warns about incomplete lists without reusing nested cursors", async () => {
+    const node = issueNode({
+      completedAt: null,
+      startedAt: "2026-01-02T03:04:05Z",
+      creator: { email: "alex@example.com" },
+      delegate: null,
+      children: page([{ identifier: "STU-1" }], "nested-child"),
+      labels: page([{ name: "Bug" }], "nested-label"),
+    });
+    await withMockGraphql([issueLookupResponse(node)], async (requests) => {
+      const issue = await getIssue("STU-123");
+      expect(requests[0]?.query).toContain("completedAt");
+      expect(requests[0]?.query).toContain("delegate");
+      expect(issue).toEqual(node);
+      const output = formatIssue(issue);
+      expect(output).toContain("Started: 2026-01-02T03:04:05Z");
+      expect(output).toContain("Creator: alex@example.com");
+      expect(output).toContain("Delegate: (none)");
+      expect(output).not.toContain("Completed:");
+      expect(output).toContain("Children incomplete");
+      expect(output).toContain("issue search --parent STU-123 --json");
+      expect(output).toContain("pageInfo.endCursor with --after");
+      expect(output).toContain("Labels incomplete");
+      expect(output).not.toContain("nested-");
+      expect(formatIssue({ ...issue, children: page([]), labels: page([]) })).not.toContain(
+        "incomplete",
+      );
+    });
+  });
+
   test("cross-team search supports workflow types, no parent and no cycle", async () => {
     await withMockGraphql([issueLookupResponse()], async (requests) => {
       await searchIssues({
@@ -137,6 +216,13 @@ describe("issue search filters", () => {
     [{ blocked: true, unblocked: true }, /--unblocked/],
     [{ dueFrom: "2026-02-29" }, /--due-from/],
     [{ dueFrom: "2026-01-03", dueBefore: "2026-01-03" }, /--due-before/],
+    [{ createdSince: "2026-02-29" }, /--created-since/],
+    [
+      { createdSince: "2026-03-01", createdBefore: "2026-03-01T02:00:00+02:00" },
+      /--created-before/,
+    ],
+    [{ completedBefore: "2026-01-01T12:00:00" }, /--completed-before/],
+    [{ completedSince: "2026-01-02", completedBefore: "2026-01-01" }, /--completed-since/],
     [{ updatedSince: "2026-01-01T12:00:00" }, /--updated-since/],
     [{ updatedSince: "2026-01-01", updatedBefore: "2025-12-01" }, /--updated-before/],
   ] satisfies [IssueSearchOptions, RegExp][])(

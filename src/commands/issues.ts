@@ -363,6 +363,10 @@ export async function searchIssuePage(options: IssueSearchOptions) {
     const state = await resolveState(options.state, team, options);
     if (state) filter.state = { id: { eq: state.id } };
   }
+  if (options.creator !== undefined) {
+    const creator = await resolveUser(options.creator, { debug: options.debug });
+    filter.creator = { id: { eq: creator.id } };
+  }
   if (options.assignee) {
     const assignee = await resolveAssignee(options.assignee, options);
     if (assignee === null) {
@@ -960,6 +964,21 @@ export async function deleteIssueRelation(
   return { applied: true, id };
 }
 
+const lifecycleFields = {
+  createdAt: "Created",
+  updatedAt: "Updated",
+  startedTriageAt: "Triage started",
+  triagedAt: "Triaged",
+  startedAt: "Started",
+  completedAt: "Completed",
+  canceledAt: "Canceled",
+  archivedAt: "Archived",
+  autoClosedAt: "Auto-closed",
+  autoArchivedAt: "Auto-archived",
+} as const;
+
+const lifecycleKeys = Object.keys(lifecycleFields) as (keyof typeof lifecycleFields)[];
+
 export function formatIssue(issue: IssueSummary): string {
   const labels = issue.labels.nodes.map((label) => label.name).join(", ") || "(none)";
   const parent = issue.parent ? `${issue.parent.identifier} ${issue.parent.title}` : "(none)";
@@ -972,6 +991,11 @@ export function formatIssue(issue: IssueSummary): string {
     `State: ${issue.state.name} (${issue.state.type})`,
     `Team: ${issue.team.key} ${issue.team.name}`,
     `Assignee: ${issue.assignee ? `${issue.assignee.name} <${issue.assignee.email}>` : "(unassigned)"}`,
+    `Creator: ${issue.creator?.email ?? "(none)"}`,
+    `Delegate: ${issue.delegate?.email ?? "(none)"}`,
+    ...lifecycleKeys
+      .filter((key) => issue[key])
+      .map((key) => `${lifecycleFields[key]}: ${issue[key]}`),
     `Priority: ${issue.priorityLabel}`,
     `Project: ${issue.project?.name ?? "(none)"}`,
     `Milestone: ${issue.projectMilestone?.name ?? "(none)"}`,
@@ -980,7 +1004,15 @@ export function formatIssue(issue: IssueSummary): string {
     `Estimate: ${issue.estimate ?? "(none)"}`,
     `Parent: ${parent}`,
     `Children: ${children}`,
+    ...(issue.children.pageInfo?.hasNextPage
+      ? [
+          `Children incomplete. Run linear issue search --parent ${issue.identifier} --json, then use that search's pageInfo.endCursor with --after.`,
+        ]
+      : []),
     `Labels: ${labels}`,
+    ...(issue.labels.pageInfo?.hasNextPage
+      ? ["Labels incomplete. Only the first 50 are shown. See labels.pageInfo in --json."]
+      : []),
     `Branch: ${issue.branchName}`,
     `Previous identifiers: ${issue.previousIdentifiers.join(", ") || "(none)"}`,
     `URL: ${issue.url}`,
@@ -999,6 +1031,9 @@ export function formatIssuesList(issues: IssueSearchHit[]): {
       state: issue.state.name,
       milestone: issue.projectMilestone?.name ?? "",
       assignee: issue.assignee?.email ?? "",
+      creator: issue.creator?.email ?? "",
+      delegate: issue.delegate?.email ?? "",
+      ...Object.fromEntries(lifecycleKeys.map((key) => [key, issue[key]?.slice(0, 10)])),
       priority: issue.priorityLabel,
       project: issue.project?.name ?? "",
       blockedBy: issue.dependencies?.blockedBy.map((peer) => peer.identifier).join(", "),
@@ -1014,6 +1049,9 @@ export function formatIssuesList(issues: IssueSearchHit[]): {
       ...(issues.some((issue) => issue.dependencies) ? ["blockedBy", "blocks"] : []),
     ],
   };
+  for (const key of ["creator", "delegate", ...lifecycleKeys] as const) {
+    if (issues.some((issue) => issue[key])) table.columns.push(key);
+  }
   if (issues.some((issue) => issue.projectMilestone)) table.columns.push("milestone");
   return table;
 }

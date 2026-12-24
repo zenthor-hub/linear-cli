@@ -121,6 +121,14 @@ issue
   .option("--state-type <type>", "workflow type across teams (repeat for any)", collect, [])
   .option("--due-from <date>", "due on or after YYYY-MM-DD")
   .option("--due-before <date>", "due before YYYY-MM-DD")
+  .option("--creator <user>", "creator email/name/ID or me")
+  .option("--created-since <time>", "created at or after a UTC date or ISO timestamp with timezone")
+  .option("--created-before <time>", "created before a UTC date or ISO timestamp with timezone")
+  .option(
+    "--completed-since <time>",
+    "completed at or after a UTC date or ISO timestamp with timezone",
+  )
+  .option("--completed-before <time>", "completed before a UTC date or ISO timestamp with timezone")
   .option("--updated-since <time>", "updated at or after a UTC date or ISO timestamp")
   .option("--updated-before <time>", "updated before a UTC date or ISO timestamp")
   .option("--blocked", "has an open blocker")
