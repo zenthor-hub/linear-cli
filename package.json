@@ -1,6 +1,6 @@
 {
   "name": "@zenthor-hub/linear-cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Unofficial community CLI for Linear issue workflows and admin operations. Not affiliated with Linear.",
   "keywords": [
     "agents",
