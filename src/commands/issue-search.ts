@@ -9,7 +9,7 @@ import {
   type DependencyConnection,
   type DependencyFields,
   type DependencyIssue,
-  type IssuesResult,
+  type IssueSearchConnection,
   type IssueSummary,
   type SearchIssuesResult,
   type Team,
@@ -176,15 +176,17 @@ export async function fetchIssueSearch(
   const incoming = Boolean(options.includeDependencies || options.blocked || options.unblocked);
   const outgoing = Boolean(options.includeDependencies || options.blocking);
   const nodes: IssueSearchHit[] = [];
+  const filtering = options.blocked || options.unblocked || options.blocking;
   let after = options.after ?? null;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    // Limit the request itself so its endCursor never skips an unreturned match.
-    const first = Math.min(incoming || outgoing ? 10 : 50, limit - nodes.length);
+  for (let page = 1; ; page++) {
+    // Scan several candidates even for a single remaining match. Keep the nested
+    // selections within the complexity budget even if directives are counted.
+    const first = filtering ? 10 : Math.min(incoming || outgoing ? 10 : 35, limit - nodes.length);
     const args = { ...variables, incoming, outgoing, after, first };
     const connection = variables.term
       ? (await executeGraphql<SearchIssuesResult>(SEARCH_ISSUES_QUERY, args, creds)).searchIssues
-      : (await executeGraphql<IssuesResult>(ISSUES_QUERY, args, creds)).issues;
-    for (const candidate of connection.nodes) {
+      : (await executeGraphql<{ issues: IssueSearchConnection }>(ISSUES_QUERY, args, creds)).issues;
+    for (const [index, candidate] of connection.nodes.entries()) {
       const { inverseRelations, relations, ...issue } = candidate;
       const blockedBy = incoming
         ? await openDependencies(issue.id, inverseRelations, "inverseRelations", creds)
@@ -198,12 +200,17 @@ export async function fetchIssueSearch(
       nodes.push(
         options.includeDependencies ? { ...issue, dependencies: { blockedBy, blocks } } : issue,
       );
-      if (nodes.length === limit) break;
+      if (nodes.length === limit) {
+        if (index + 1 === connection.nodes.length) break;
+        // The page cursor would skip the remaining candidates.
+        const pageInfo = { hasNextPage: true, endCursor: connection.edges[index]?.cursor ?? null };
+        nextCursor(pageInfo, after);
+        return { nodes, pageInfo };
+      }
     }
     after = nextCursor(connection.pageInfo, after);
-    if (!connection.pageInfo.hasNextPage || nodes.length === limit) {
+    if (!connection.pageInfo.hasNextPage || nodes.length === limit || page === MAX_PAGES) {
       return { nodes, pageInfo: connection.pageInfo };
     }
   }
-  throw new ConfigError("Issue search hit the pagination limit. Narrow the search filters.");
 }

@@ -356,7 +356,7 @@ export const ISSUE_BY_IDENTIFIER_QUERY = /* GraphQL */ `
 `;
 
 export interface IssuesResult {
-  issues: Connection<IssueSummary & DependencyFields>;
+  issues: Connection<IssueSummary>;
 }
 
 export interface DependencyIssue {
@@ -414,6 +414,7 @@ export const ISSUES_QUERY = /* GraphQL */ `
   ) {
     issues(first: $first, after: $after, filter: $filter, includeArchived: $includeArchived) {
       nodes { ${ISSUE_SEARCH_FIELDS} }
+      edges { cursor }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -441,13 +442,18 @@ export const SEARCH_ISSUES_QUERY = /* GraphQL */ `
       includeComments: $includeComments
     ) {
       nodes { ${ISSUE_SEARCH_FIELDS} }
+      edges { cursor }
       pageInfo { hasNextPage endCursor }
     }
   }
 `;
 
+export interface IssueSearchConnection extends Connection<IssueSummary & DependencyFields> {
+  edges: { cursor: string }[];
+}
+
 export interface SearchIssuesResult {
-  searchIssues: Connection<IssueSummary & DependencyFields>;
+  searchIssues: IssueSearchConnection;
 }
 
 export const ISSUE_UPDATE = /* GraphQL */ `

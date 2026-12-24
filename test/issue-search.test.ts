@@ -65,7 +65,7 @@ describe("issue search filters", () => {
           });
           const request = requests.at(-1);
           expect(request?.variables).toMatchObject({
-            first: 50,
+            first: 35,
             incoming: false,
             outgoing: false,
             includeArchived: true,
@@ -215,7 +215,7 @@ describe("issue search dependencies and completeness", () => {
       async (requests) => {
         const result = await searchIssuePage({ unblocked: true, limit: 1, after: "prior" });
         expect(requests[0]?.variables).toMatchObject({
-          first: 1,
+          first: 10,
           after: "prior",
           incoming: true,
           outgoing: false,
@@ -229,6 +229,40 @@ describe("issue search dependencies and completeness", () => {
       },
     );
   });
+
+  test.each(["issues", "searchIssues"])(
+    "resumes %s from the last returned match within a page",
+    async (key) => {
+      const blocked = issueNode({ inverseRelations: page([link("X-1")]) });
+      const first = issueNode({ id: "first", inverseRelations: page([]) });
+      const second = issueNode({ id: "second", inverseRelations: page([]) });
+      const options = { unblocked: true, limit: 1, query: key === "issues" ? undefined : "export" };
+      await withMockGraphql(
+        [
+          {
+            [key]: {
+              ...page([blocked, first, second]),
+              edges: [{ cursor: "a" }, { cursor: "b" }, { cursor: "c" }],
+            },
+          },
+          { [key]: page([second]) },
+        ],
+        async (requests) => {
+          const result = await searchIssuePage(options);
+          expect(result.nodes.map((i) => i.id)).toEqual(["first"]);
+          expect(result.pageInfo).toEqual({ hasNextPage: true, endCursor: "b" });
+          const next = await searchIssuePage({
+            ...options,
+            after: result.pageInfo.endCursor ?? undefined,
+          });
+          expect(requests[0]?.query).toContain("edges { cursor }");
+          expect(requests[1]?.variables.after).toBe("b");
+          expect(next.nodes.map((i) => i.id)).toEqual(["second"]);
+          expect(next.pageInfo.hasNextPage).toBe(false);
+        },
+      );
+    },
+  );
 
   test("blocking requires an open target, even if an incoming blocker exists", async () => {
     await withMockGraphql(
