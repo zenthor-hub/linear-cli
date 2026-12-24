@@ -143,6 +143,13 @@ describe("initiative reporting", () => {
       },
     );
   });
+  test("rejects malformed rows before listing or resolving names", async () => {
+    const result = { initiatives: { ...page([]), nodes: "x" } };
+    await withMockGraphql([result, result], async () => {
+      await expect(listInitiatives()).rejects.toThrow("pagination metadata");
+      await expect(getInitiative("Platform")).rejects.toThrow("pagination metadata");
+    });
+  });
   test("checks paging options before lookup", async () => {
     await withMockGraphql([], async () => {
       await expect(initiativeProjects(id, { after: " " })).rejects.toThrow("--after");

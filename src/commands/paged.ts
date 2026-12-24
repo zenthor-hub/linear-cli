@@ -23,11 +23,11 @@ export async function collectPages<T>(
   for (let page = 0; page < 1000; page++) {
     const first = Math.min(50, limit - nodes.length);
     const batch = await read(first, after);
+    if (!Array.isArray(batch?.nodes) || typeof batch.pageInfo?.hasNextPage !== "boolean")
+      throw new ConfigError("Invalid pagination metadata.");
     if (batch.nodes.length > first) throw new ConfigError("Result page exceeded requested size.");
     nodes.push(...batch.nodes);
     const { pageInfo } = batch;
-    if (typeof pageInfo?.hasNextPage !== "boolean")
-      throw new ConfigError("Invalid pagination metadata.");
     if (!pageInfo.hasNextPage) return { nodes, pageInfo };
     after = pageInfo.endCursor;
     if (typeof after !== "string" || !after.trim() || seen.has(after))

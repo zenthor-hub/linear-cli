@@ -27,8 +27,6 @@ function discover(credentials: ExecuteOptions, page: PageOptions, name?: string)
       { first, after, filter },
       credentials,
     );
-    if (name !== undefined && initiatives.nodes.some((node) => node.name !== name))
-      throw new ConfigError("Initiative lookup returned a different name.");
     return initiatives;
   });
 }
@@ -53,6 +51,8 @@ async function resolveInitiative(ref: string, credentials: ExecuteOptions) {
     return initiative;
   }
   const { nodes } = await discover(credentials, { limit: 2 }, ref);
+  if (nodes.some((node) => node.name !== ref))
+    throw new ConfigError("Initiative lookup returned a different name.");
   return singleMatch(nodes, missing, "Ambiguous initiative name. Use the initiative UUID.");
 }
 

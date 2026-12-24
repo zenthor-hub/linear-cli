@@ -255,7 +255,7 @@ List and projects return up to 50 rows by default. Change this with `--limit N`.
 
 ### Coverage note
 
-This CLI is intentionally **not** a full Linear API client. Linear’s public schema exposes hundreds of queries/mutations (initiatives, customers, releases, integrations, etc.). Inbox notifications (`linear notification`) and Linear Docs (`linear doc`) are curated surfaces; everything else should use `linear-admin gql`. Mutations default to dry-run and require `--apply`.
+Use `linear --help` to find supported commands, including `linear initiative`, `linear notification` and `linear doc`. For operations without a dedicated command, `linear-admin gql` accepts GraphQL documents. Mutations default to dry-run and require `--apply`.
 
 ### Notifications
 
