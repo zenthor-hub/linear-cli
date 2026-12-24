@@ -2,8 +2,10 @@ import type { Command } from "commander";
 
 import {
   formatHistory,
+  formatReplies,
   formatThreads,
   listHistory,
+  listReplies,
   listThreads,
 } from "../commands/issue-activity.ts";
 import {
@@ -15,6 +17,9 @@ import { linkIssue } from "../commands/issue-links.ts";
 import { setThreadResolution } from "../commands/issue-threads.ts";
 import { getIssueTarget } from "../commands/issues.ts";
 import { globals, run } from "./shared.ts";
+
+type PageOptions = { after?: string; limit?: number };
+type ThreadOptions = PageOptions & { replyLimit?: number };
 
 export function addIssueActivity(issue: Command) {
   issue
@@ -43,19 +48,33 @@ export function addIssueActivity(issue: Command) {
     .command("threads")
     .description("List root comments, resolution status and replies")
     .argument("<issue>")
+    .option("--after <cursor>", "resume after a root comment")
     .option("--limit <n>", "max threads (default 50)", Number)
     .option("--reply-limit <n>", "max replies per thread (default 50)", Number)
-    .action(async function (
-      this: Command,
-      ref: string,
-      opts: { limit?: number; replyLimit?: number },
-    ) {
+    .action(async function (this: Command, ref: string, opts: ThreadOptions) {
       const g = globals(this);
       await run(
         "issue.threads",
         g,
         () => listThreads(ref, { ...opts, debug: g.debug }),
         formatThreads,
+      );
+    });
+
+  issue
+    .command("replies")
+    .description("List replies to a root issue comment")
+    .argument("<comment-id>", "root comment ID")
+    .option("--after <cursor>", "resume after a reply")
+    .option("--limit <n>", "max replies (default 50)", Number)
+    .action(async function (this: Command, id: string, opts: PageOptions) {
+      const g = globals(this);
+      await run(
+        "issue.replies",
+        g,
+        () => listReplies(id, { ...opts, debug: g.debug }),
+        formatReplies,
+        (operation, { nodes, pageInfo }) => ({ ok: true, operation, data: nodes, pageInfo }),
       );
     });
 
@@ -112,8 +131,9 @@ export function addIssueActivity(issue: Command) {
     .command("history")
     .description("List issue change history")
     .argument("<issue>")
+    .option("--after <cursor>", "resume after a history entry")
     .option("--limit <n>", "max entries (default 50)", Number)
-    .action(async function (this: Command, ref: string, opts: { limit?: number }) {
+    .action(async function (this: Command, ref: string, opts: PageOptions) {
       const g = globals(this);
       await run(
         "issue.history",

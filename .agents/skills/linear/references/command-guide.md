@@ -120,11 +120,14 @@ linear issue relation list STU-123 --json
 linear issue link STU-123 https://github.com/example/app/pull/42 --json
 linear issue link STU-123 https://example.org/spec --json
 linear issue threads STU-123 --limit 20 --reply-limit 10 --json
+linear issue threads STU-123 --after ROOT_CURSOR --json
+linear issue replies COMMENT_ID --after REPLY_CURSOR --limit 25 --json
 linear issue comment STU-123 --reply-to COMMENT_ID --body-file ./reply.md --json
 linear issue edit-comment STU-123 COMMENT_ID --body-file ./progress.md --json
 linear issue resolve-thread STU-123 COMMENT_ID --json
 linear issue reopen-thread STU-123 COMMENT_ID --json
 linear issue history STU-123 --limit 100 --json
+linear issue history STU-123 --after HISTORY_CURSOR --json
 ```
 
 Use the current issue identifier or UUID. Preview each write, then repeat with `--apply` after approval. Use the same profile for both steps.
@@ -135,7 +138,12 @@ To edit your own active, unsynced issue comment or reply, supply non-empty Markd
 
 `issue comments` keeps its flat output. Use `data.threads[].id` from `issue threads` for replies, resolution and reopening. The CLI checks that the root belongs to the issue and skips redundant resolution changes. A null `resolvedAt` means open.
 
-Threads and history follow pages up to `--limit`. Each thread includes up to `--reply-limit` replies. Both limits default to 50 and accept 1–500. Check `data.hasMore` and each thread’s `hasMoreReplies` before assuming completeness. History summarizes state, assignee, project, priority, due date, labels, description updates and archival or trash changes. It omits raw change payloads and description text.
+History, threads and replies follow pages up to `--limit`. Threads also include up to `--reply-limit` replies per root. Both limits default to 50 and accept 1–500.
+
+- When `data.hasMore` is true for history or threads, pass `data.pageInfo.endCursor` to the same command with `--after`. For threads this advances only the roots.
+- When a thread has `hasMoreReplies`, use its root `id` and `repliesPageInfo.endCursor` with `issue replies`. Omit `--after` to start at the first reply. This command returns a `data` array with top-level `pageInfo`. Continue with its `endCursor` while `hasNextPage` is true. Keep each cursor with its original list and root.
+
+History summarizes state, assignee, project, milestone, cycle, team, estimate, title, parent, priority, due date, labels, description updates and archival or trash changes. It omits raw change payloads and description text.
 
 ## Discovery
 

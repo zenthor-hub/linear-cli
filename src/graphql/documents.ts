@@ -754,13 +754,13 @@ export type ThreadComment = IssueComment & ThreadTarget;
 export type ThreadRoot = ThreadComment & { children: Connection<ThreadComment> };
 
 export const ISSUE_THREADS_QUERY = /* GraphQL */ `
-  query IssueThreads($id: String!, $after: String) {
+  query IssueThreads($id: String!, $after: String, $first: Int!, $replyFirst: Int!) {
     issue(id: $id) {
       id
-      comments(first: 20, after: $after, filter: {parent: {null: true}}) {
+      comments(first: $first, after: $after, filter: {parent: {null: true}}) {
         nodes {
           ${THREAD_FIELDS}
-          children(first: 10) {
+          children(first: $replyFirst) {
             nodes { ${THREAD_FIELDS} }
             pageInfo { hasNextPage endCursor }
           }
@@ -771,10 +771,10 @@ export const ISSUE_THREADS_QUERY = /* GraphQL */ `
   }
 `;
 export const THREAD_REPLIES_QUERY = /* GraphQL */ `
-  query ThreadReplies($id: String!, $after: String) {
+  query ThreadReplies($id: String!, $after: String, $first: Int!) {
     comment(id: $id) {
       ${THREAD_TARGET}
-      children(first: 50, after: $after) {
+      children(first: $first, after: $after) {
         nodes { ${THREAD_FIELDS} }
         pageInfo { hasNextPage endCursor }
       }
@@ -783,10 +783,10 @@ export const THREAD_REPLIES_QUERY = /* GraphQL */ `
 `;
 
 export const ISSUE_HISTORY_QUERY = /* GraphQL */ `
-  query IssueHistory($id: String!, $after: String) {
+  query IssueHistory($id: String!, $after: String, $first: Int!) {
     issue(id: $id) {
       id
-      history(first: 50, after: $after) {
+      history(first: $first, after: $after) {
         nodes {
           id
           createdAt
@@ -810,6 +810,46 @@ export const ISSUE_HISTORY_QUERY = /* GraphQL */ `
           }
           toProject {
             name
+          }
+          fromCycle {
+            id
+            number
+            name
+          }
+          toCycle {
+            id
+            number
+            name
+          }
+          fromTeam {
+            id
+            key
+            name
+          }
+          toTeam {
+            id
+            key
+            name
+          }
+          fromEstimate
+          toEstimate
+          fromProjectMilestone {
+            id
+            name
+          }
+          toProjectMilestone {
+            id
+            name
+          }
+          fromTitle
+          toTitle
+          fromParent {
+            id
+            identifier
+          }
+          toParent {
+            id
+            identifier
           }
           fromPriority
           toPriority
@@ -844,6 +884,18 @@ export interface HistoryEntry {
   toAssignee: Named | null;
   fromProject: Named | null;
   toProject: Named | null;
+  fromCycle: { id: string; number: number; name: string | null } | null;
+  toCycle: { id: string; number: number; name: string | null } | null;
+  fromTeam: { id: string; key: string; name: string } | null;
+  toTeam: { id: string; key: string; name: string } | null;
+  fromEstimate: number | null;
+  toEstimate: number | null;
+  fromProjectMilestone: { id: string; name: string } | null;
+  toProjectMilestone: { id: string; name: string } | null;
+  fromTitle: string | null;
+  toTitle: string | null;
+  fromParent: { id: string; identifier: string } | null;
+  toParent: { id: string; identifier: string } | null;
   fromPriority: number | null;
   toPriority: number | null;
   fromDueDate: string | null;
