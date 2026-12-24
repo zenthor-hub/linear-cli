@@ -54,6 +54,10 @@ export async function run<T>(
       process.stdout.write(`${formatHuman(data)}\n`);
     }
   } catch (err) {
+    // A confirmed mutation can still fail a post-write check.
+    if (err instanceof CliError && "details" in err && isApplied(err.details)) {
+      auditMutation(operation, err.details, new Date().toISOString());
+    }
     if (global.json) {
       printJson(errorEnvelope(operation, err));
     } else {

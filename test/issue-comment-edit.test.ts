@@ -2,10 +2,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { editComment, formatCommentEdit } from "../src/commands/issue-comment-edit.ts";
-import { withMockGraphql } from "./fixtures.ts";
+import * as config from "../src/config.ts";
+import { mockFetch, withMockGraphql } from "./fixtures.ts";
 
 const ref = "STU-123";
 const id = "c1";
@@ -58,6 +59,35 @@ test("previews Markdown from file, applies only the body and confirms the edit t
     });
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("never refreshes or replays a reviewed comment mutation on 401", async () => {
+  const credential = vi.spyOn(config, "resolveCredential").mockResolvedValue({
+    source: "store",
+    kind: "apiKey",
+    raw: "test",
+    authorizationHeader: "test",
+  });
+  const original = globalThis.fetch;
+  let writes = 0;
+  try {
+    globalThis.fetch = mockFetch(async (_, init) => {
+      if (JSON.parse(String(init?.body)).query.includes("mutation")) {
+        writes++;
+        return Response.json({}, { status: 401 });
+      }
+      return Response.json({ data: target });
+    });
+    const { review } = await preview();
+    await expect(editComment(ref, id, { body, review, apply: true })).rejects.toThrow(
+      /before retrying/,
+    );
+    expect(writes).toBe(1);
+    expect(credential).toHaveBeenCalledTimes(2);
+  } finally {
+    globalThis.fetch = original;
+    credential.mockRestore();
   }
 });
 
@@ -126,6 +156,7 @@ test.each([
   [{ commentUpdate: { success: false } }],
   [{ commentUpdate: { success: true, comment: { id: "other" } } }],
   [success, target],
+  [success, { ...saved, comment: { ...saved.comment, body: body + "\n" } }],
   [success, { ...saved, comment: { ...saved.comment, editedAt: null } }],
   [success, { ...saved, comment: null }],
 ])(

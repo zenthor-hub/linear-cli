@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { ConfigError } from "../errors.ts";
+import { CliError, ConfigError } from "../errors.ts";
 import { executeGraphql } from "../graphql/client.ts";
 import { COMMENT_EDIT_TARGET, COMMENT_UPDATE } from "../graphql/documents.ts";
 import { unifiedDiff } from "../output/diff.ts";
@@ -48,7 +48,7 @@ export async function editComment(ref: string, id: string, options: EditOptions)
   if (!body?.trim())
     throw new ConfigError("Provide non-empty Markdown with --body or --body-file.");
 
-  const auth = await credentialOptions(options.debug);
+  const auth = { ...(await credentialOptions(options.debug)), refreshOnUnauthorized: false };
   async function readTarget() {
     const { viewer, organization, comment } = await executeGraphql<Target>(
       COMMENT_EDIT_TARGET,
@@ -107,23 +107,36 @@ export async function editComment(ref: string, id: string, options: EditOptions)
 
   const { commentUpdate } = await executeGraphql<{
     commentUpdate: { success: boolean; comment: Entity | null };
-  }>(COMMENT_UPDATE, { id, input: { body } }, auth);
-  if (!commentUpdate?.success || commentUpdate.comment?.id !== id)
-    throw new ConfigError("Linear did not confirm the edit. Check the comment before retrying.");
+  }>(COMMENT_UPDATE, { id, input: { body } }, auth).catch((cause: unknown) => {
+    throw new CliError("Edit outcome uncertain. Check the comment before retrying.", { cause });
+  });
+  if (commentUpdate?.success !== true || commentUpdate.comment?.id !== id)
+    throw new CliError("Linear did not confirm the edit. Check the comment before retrying.");
 
+  // The mutation was acknowledged. Record the target even if verification fails.
+  function readbackError(message: string) {
+    return Object.assign(new CliError(message), {
+      details: { ...target, applied: true, readbackConfirmed: false },
+    });
+  }
   const saved = await readTarget().catch(() => {
-    throw new ConfigError("Edit submitted but readback failed. Check the comment before retrying.");
+    throw readbackError("Edit submitted but readback failed. Check the comment before retrying.");
   });
   if (
     saved.target.authorId !== target.authorId ||
     saved.target.workspaceId !== target.workspaceId ||
     saved.target.issue.id !== target.issue.id ||
-    saved.comment.body !== body ||
     !saved.comment.editedAt
   )
-    throw new ConfigError(
+    throw readbackError(
       "Edit submitted but readback did not match. Check the comment before retrying.",
     );
+  if (saved.comment.body !== body) {
+    const diff = unifiedDiff(body, saved.comment.body, { from: "requested", to: "readback" });
+    throw readbackError(
+      `Linear accepted the edit but the readback text differs. Check the comment before retrying.\n${diff}`,
+    );
+  }
   return {
     ...preview,
     applied: true as const,

@@ -126,7 +126,7 @@ linear issue history STU-123 --limit 100 --json
 
 Use the current issue identifier or UUID. Preview each write, then repeat with `--apply` after approval. Use the same profile for both steps.
 
-To edit your own active, unsynced issue comment or reply, supply non-empty Markdown with `--body` or `--body-file` (`-` reads stdin). Inspect `data.diff`, then repeat with `--review <data.review> --apply`. The review hash binds the account, workspace, issue, comment, timestamp and both bodies. Preview again if anything changes. The CLI checks the saved text and edit timestamp. Another edit can still race the write, so inspect the comment before retrying an unconfirmed edit.
+To edit your own active, unsynced issue comment or reply, supply non-empty Markdown with `--body` or `--body-file` (`-` reads stdin). Inspect `data.diff`, then repeat with `--review <data.review> --apply`. The review hash binds the account, workspace, issue, comment, timestamp and both bodies. Preview again if anything changes. The CLI keeps the same credential throughout apply and never retries the mutation. It checks the edit timestamp and shows a diff if the saved text differs from your draft. Another edit can still race the write, so inspect the comment before retrying an unconfirmed edit.
 
 `issue link` strips query strings and fragments from GitHub PR links and uses the GitHub integration with link kind `links`. Other HTTPS URLs go to Linear in full on apply. Review the original URL before linking it. The CLI rejects embedded credentials and displays only the origin for generic links. Avoid private or signed URLs. A matching active attachment returns `duplicate: true` without writing. Concurrent clients can still race between the check and the write.
 
