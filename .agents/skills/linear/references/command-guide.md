@@ -202,6 +202,17 @@ linear issue create --team STU --title "Fix import regression" --description-fil
 linear issue create --team STU --project Transcriptor --cycle active --title "Ship export" --json
 ```
 
+Create 1–50 issues as a single transaction on one team:
+
+```bash
+linear issue batch-create --file ./tickets.json --json > ./plan.json
+linear issue batch-create --file ./tickets.json --plan ./plan.json --json
+```
+
+- Supply a JSON object with `team`, optional `project` and `cycle`, and an `issues` array. Use unique local keys, for example `{"team":"STU","issues":[{"key":"a","title":"Export"},{"key":"b","title":"Verify","parentKey":"a"}]}`.
+- Review the full dry-run envelope, including profile, workspace, team and resolved input. Only after explicit approval add `--apply` to the second command. Store the files outside the checkout and preserve the original plan until the outcome is known.
+- If an apply is interrupted, repeat the second command without `--apply` and check for existing UUIDs. A new preview creates fresh IDs. The batch includes parent links only. Add blocking relations separately.
+
 Comment on an issue:
 
 ```bash

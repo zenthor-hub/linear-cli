@@ -481,7 +481,7 @@ These were ambiguous or contradictory in the original plan and are now fixed in 
 - **Project workflows:** ✅ project health/date/update reads, project update/post-update/list commands, project-filtered issue search, and dry-run/no-op validation.
 - **Webhook admin finish:** ✅ `webhooks update` and `webhooks rotate-secret`.
 - **Schema guardrail:** ✅ `bun run schema:check` validates hand-written documents against Linear’s published schema (cached under `.cache/`); raw GQL supports local schema validation before execution.
-- **Bulk mutations** (`issueBatchUpdate` + `--max` / `--allow-empty`): still deferred; list commands use `--limit` instead.
+- **Batch creation** uses `issueBatchCreate` for 1–50 rows. A reviewed JSON plan binds client-generated UUIDs to the profile, viewer, workspace, team and resolved inputs. The CLI checks for existing IDs before sending the batch. Bulk updates remain deferred.
 
 ### Audit logging
 
