@@ -264,11 +264,14 @@ describe("doc list and search", () => {
 
   test("search --project reports an incomplete scan at the four-page cap", async () => {
     const other = documentNode({ project: { id: "p-other", name: "Other" } });
-    const pages = Array.from({ length: 6 }, (_, i) => page("searchDocuments", [other], `c${i}`));
+    const match = documentNode({ project: projectNode() });
+    const pages = Array.from({ length: 6 }, (_, i) =>
+      page("searchDocuments", [i === 0 ? match : other], `c${i}`),
+    );
     await withMockGraphql([projectsResponse([projectNode()]), ...pages], async (requests) => {
       await expect(
         searchDocuments("ledger", { project: "Transcriptor", limit: 5 }),
-      ).rejects.toThrow(/4-page/);
+      ).rejects.toThrow(/4-page cap with 1 of 5 requested matches.*--limit 1/);
       // 1 project lookup + 4 search pages (SEARCH_PROJECT_SCAN_PAGES), not 6.
       expect(requests).toHaveLength(5);
       expect(requests[1]?.variables).toMatchObject({ first: 50 });

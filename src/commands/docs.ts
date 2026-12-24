@@ -256,7 +256,16 @@ export async function searchDocuments(
       includeArchived: options.includeArchived ?? false,
       ...(teamId ? { teamId } : {}),
     },
-    { limit, match, maxPages: match ? SEARCH_PROJECT_SCAN_PAGES : undefined },
+    {
+      limit,
+      match,
+      maxPages: match ? SEARCH_PROJECT_SCAN_PAGES : undefined,
+      maxPagesExceededMessage: match
+        ? (count) =>
+            `Filtered document search reached the ${SEARCH_PROJECT_SCAN_PAGES}-page cap with ${count} of ${limit} requested matches. Narrow the search text.` +
+            (count ? ` To return the matches found so far, use --limit ${count}.` : "")
+        : undefined,
+    },
   );
   return nodes.map((node) => ({
     ...withoutContent(node),
