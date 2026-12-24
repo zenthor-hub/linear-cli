@@ -186,10 +186,10 @@ export async function createLabel(options: LabelCreateOptions): Promise<LabelCre
   };
 }
 
-/** Resolve label name/id refs for issue create/update on a team. */
+/** Resolve label references in a team or across visible teams for unscoped searches. */
 export async function resolveLabels(
   labels: string[] | undefined,
-  team: TeamRef,
+  team: TeamRef | undefined,
   opts: { debug?: boolean } = {},
 ): Promise<IssueLabel[] | undefined> {
   if (!labels?.length) return undefined;
@@ -198,12 +198,13 @@ export async function resolveLabels(
     includeWorkspace: true,
     debug: opts.debug,
   });
+  const scope = team ? ` for ${team.key}` : "";
   return labels.map((label) => {
     const matches = available.filter((candidate) => matchLabelRef(candidate, label));
     return singleMatch(
       matches,
-      `No label found for ${team.key}: ${label}`,
-      `Label reference is ambiguous for ${team.key}: ${label}`,
+      `No label found${scope}: ${label}`,
+      `Label reference is ambiguous${scope}: ${label}`,
     );
   });
 }

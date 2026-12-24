@@ -1,0 +1,316 @@
+import { describe, expect, test, vi } from "vitest";
+
+import {
+  formatIssuesList,
+  searchIssuePage,
+  searchIssues,
+  type IssueSearchOptions,
+} from "../src/commands/issues.ts";
+import {
+  cyclesResponse,
+  issueLookupResponse,
+  issueNode,
+  labelsResponse,
+  parentIssue,
+  projectsResponse,
+  stateDone,
+  teamsResponse,
+  withMockGraphql,
+} from "./fixtures.ts";
+
+function page(nodes: unknown[], cursor: string | null = null) {
+  return { nodes, pageInfo: { hasNextPage: cursor !== null, endCursor: cursor } };
+}
+
+function link(identifier: string, type = "started", archivedAt: string | null = null) {
+  return {
+    type: "blocks",
+    peer: { id: identifier, identifier, title: identifier, state: { type }, archivedAt },
+  };
+}
+
+describe("issue search filters", () => {
+  test.each(["issues", "searchIssues"])(
+    "combines resolved and scalar filters for %s",
+    async (key) => {
+      const labels = labelsResponse();
+      const text = key === "searchIssues";
+      await withMockGraphql(
+        [
+          teamsResponse(),
+          cyclesResponse(),
+          {
+            issueLabels: page([...labels.issueLabels.nodes, { id: "l2", name: "UI", team: null }]),
+          },
+          issueLookupResponse(issueNode(parentIssue)),
+          projectsResponse(),
+          { [key]: page([]) },
+        ],
+        async (requests) => {
+          await searchIssues({
+            query: text ? " export " : undefined,
+            team: "STU",
+            assignee: "unassigned",
+            project: "Transcriptor",
+            cycle: "active",
+            priority: "none",
+            label: ["Bug", "l2"],
+            parent: "STU-993",
+            includeComments: true,
+            dueFrom: "2028-02-29",
+            dueBefore: "2028-03-01",
+            updatedSince: "2026-03-01",
+            updatedBefore: "2026-03-03T02:00:00+02:00",
+            includeArchived: true,
+          });
+          const request = requests.at(-1);
+          expect(request?.variables).toMatchObject({
+            first: 50,
+            incoming: false,
+            outgoing: false,
+            includeArchived: true,
+            filter: {
+              team: { key: { eq: "STU" } },
+              assignee: { null: true },
+              project: { id: { eq: "p1" } },
+              cycle: { id: { eq: "c1" } },
+              parent: { id: { eq: "parent-1" } },
+              priority: { eq: 0 },
+              and: ["l1", "l2"].map((id) => ({ labels: { some: { id: { eq: id } } } })),
+              dueDate: { gte: "2028-02-29", lt: "2028-03-01" },
+              updatedAt: { gte: "2026-03-01T00:00:00.000Z", lt: "2026-03-03T00:00:00.000Z" },
+            },
+          });
+          if (text)
+            expect(request?.variables).toMatchObject({
+              term: "export",
+              teamId: "t1",
+              includeComments: true,
+            });
+          expect(requests[2]?.variables.filter).toEqual({
+            or: [{ team: { key: { eq: "STU" } } }, { team: { null: true } }],
+          });
+          expect(requests[3]?.variables.includeArchived).toBe(true);
+        },
+      );
+    },
+  );
+
+  test("cross-team search supports workflow types, no parent and no cycle", async () => {
+    await withMockGraphql([issueLookupResponse()], async (requests) => {
+      await searchIssues({
+        stateType: ["Started", "unstarted"],
+        parent: "none",
+        cycle: "none",
+        priority: "urgent",
+      });
+      expect(requests[0]?.variables.filter).toEqual({
+        state: { type: { in: ["started", "unstarted"] } },
+        parent: { null: true },
+        cycle: { null: true },
+        priority: { eq: 1 },
+      });
+    });
+  });
+
+  test("unscoped label names must resolve uniquely", async () => {
+    await withMockGraphql(
+      [
+        {
+          issueLabels: page([
+            { id: "a", name: "Bug" },
+            { id: "b", name: "bug" },
+          ]),
+        },
+      ],
+      async () => {
+        await expect(searchIssues({ label: ["bug"] })).rejects.toThrow(/ambiguous/);
+      },
+    );
+  });
+
+  test.each([
+    [{ state: "Done", stateType: ["started"] }, /--state-type/],
+    [{ stateType: ["in progress"] }, /--state-type/],
+    [{ priority: "5" }, /Priority/],
+    [{ cycle: "next" }, /--team/],
+    [{ blocked: true, unblocked: true }, /--unblocked/],
+    [{ dueFrom: "2026-02-29" }, /--due-from/],
+    [{ dueFrom: "2026-01-03", dueBefore: "2026-01-03" }, /--due-before/],
+    [{ updatedSince: "2026-01-01T12:00:00" }, /--updated-since/],
+    [{ updatedSince: "2026-01-01", updatedBefore: "2025-12-01" }, /--updated-before/],
+  ] satisfies [IssueSearchOptions, RegExp][])(
+    "rejects invalid filters %j",
+    async (options, error) => {
+      await withMockGraphql([], async (requests) => {
+        await expect(searchIssues(options)).rejects.toThrow(error);
+        expect(requests).toHaveLength(0);
+      });
+    },
+  );
+});
+
+describe("issue search dependencies and completeness", () => {
+  test("reports both directions and follows each relation cursor independently", async () => {
+    const issue = issueNode({
+      inverseRelations: page([link("X-1", "completed"), { ...link("X-2"), type: "related" }], "in"),
+      relations: page([link("X-3", "canceled")], "out"),
+    });
+    await withMockGraphql(
+      [
+        { searchIssues: page([issue]) },
+        { issue: { inverseRelations: page([link("X-4")]) } },
+        { issue: { relations: page([link("X-5")]) } },
+      ],
+      async (requests) => {
+        const results = await searchIssues({
+          query: "work",
+          blocked: true,
+          blocking: true,
+          includeDependencies: true,
+        });
+        expect(requests[0]?.variables.filter).toEqual({
+          hasBlockedByRelations: { eq: true },
+          hasBlockingRelations: { eq: true },
+        });
+        expect(requests[0]?.query).toMatch(
+          /inverseRelations\(first: 10\).*?\{\s*nodes \{ type peer: issue /s,
+        );
+        expect(requests[0]?.query).toContain("peer: relatedIssue");
+        expect(requests.slice(1).map((r) => r.variables)).toEqual([
+          { id: "i1", after: "in", incoming: true },
+          { id: "i1", after: "out", incoming: false },
+        ]);
+        expect(results[0]?.dependencies).toEqual({
+          blockedBy: [link("X-4").peer],
+          blocks: [link("X-5").peer],
+        });
+        expect(results[0]).not.toHaveProperty("relations");
+        expect(formatIssuesList(results).rows[0]).toMatchObject({
+          blockedBy: "X-4",
+          blocks: "X-5",
+        });
+      },
+    );
+  });
+
+  test("unblocked ignores closed and archived blockers and keeps the result's own state", async () => {
+    const blocked = issueNode({ inverseRelations: page([], "more") });
+    const done = issueNode({
+      id: "i2",
+      state: stateDone,
+      inverseRelations: page([
+        link("X-1", "completed"),
+        link("X-2", "canceled"),
+        link("X-3", "duplicate"),
+        link("X-4", "started", "2026-01-01"),
+      ]),
+    });
+    await withMockGraphql(
+      [
+        { issues: page([blocked], "next") },
+        { issue: { inverseRelations: page([link("X-5")]) } },
+        { issues: page([done], "last") },
+      ],
+      async (requests) => {
+        const result = await searchIssuePage({ unblocked: true, limit: 1, after: "prior" });
+        expect(requests[0]?.variables).toMatchObject({
+          first: 1,
+          after: "prior",
+          incoming: true,
+          outgoing: false,
+        });
+        expect(requests[0]?.variables.filter).toBeUndefined();
+        expect(requests[2]?.variables.after).toBe("next");
+        expect(result.nodes.map((i) => i.id)).toEqual(["i2"]);
+        expect(result.nodes[0]?.state.type).toBe("completed");
+        expect(result.nodes[0]).not.toHaveProperty("dependencies");
+        expect(result.pageInfo).toEqual({ hasNextPage: true, endCursor: "last" });
+      },
+    );
+  });
+
+  test("blocking requires an open target, even if an incoming blocker exists", async () => {
+    await withMockGraphql(
+      [
+        {
+          issues: page([
+            issueNode({
+              inverseRelations: page([link("X-1")]),
+              relations: page([link("X-2", "completed")]),
+            }),
+          ]),
+        },
+      ],
+      async (requests) => {
+        expect(await searchIssues({ blocking: true })).toEqual([]);
+        expect(requests[0]?.variables).toMatchObject({ incoming: false, outgoing: true });
+      },
+    );
+  });
+
+  test("invalid relation pagination cannot silently classify a result as unblocked", async () => {
+    await withMockGraphql(
+      [
+        {
+          issues: page([
+            issueNode({
+              inverseRelations: { nodes: [], pageInfo: { hasNextPage: true, endCursor: null } },
+            }),
+          ]),
+        },
+      ],
+      async () => {
+        await expect(searchIssues({ unblocked: true })).rejects.toThrow(/pagination cursor/);
+      },
+    );
+  });
+
+  test("CLI keeps data as an array, exposes nested truncation and resumes from a search cursor", async () => {
+    const issue = issueNode({ children: page([], "children"), labels: page([], "labels") });
+    await withMockGraphql([{ searchIssues: page([issue], "more") }], async (requests) => {
+      const previous = process.argv;
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      try {
+        process.argv = [
+          "node",
+          "linear",
+          "issue",
+          "search",
+          "--query",
+          "export",
+          "--priority",
+          "none",
+          "--state-type",
+          "started",
+          "--after",
+          "cursor",
+          "--limit",
+          "1",
+          "--json",
+        ];
+        await import("../src/linear.ts");
+        expect(JSON.parse(String(stdout.mock.calls[0]?.[0]))).toEqual({
+          ok: true,
+          operation: "issue.search",
+          data: [issue],
+          pageInfo: { hasNextPage: true, endCursor: "more" },
+        });
+        expect(requests[0]?.variables).toMatchObject({
+          after: "cursor",
+          first: 1,
+          filter: { priority: { eq: 0 }, state: { type: { in: ["started"] } } },
+        });
+        expect(requests[0]?.query).toMatch(
+          /children\(first: 50\).*pageInfo \{ hasNextPage endCursor \}/,
+        );
+        expect(requests[0]?.query).toMatch(
+          /labels\(first: 50\).*pageInfo \{ hasNextPage endCursor \}/,
+        );
+      } finally {
+        process.argv = previous;
+        stdout.mockRestore();
+      }
+    });
+  });
+});

@@ -3,7 +3,12 @@ import { Command } from "commander";
 import packageJson from "../../package.json" with { type: "json" };
 import { CliError } from "../errors.ts";
 import { auditMutation, isApplied } from "../output/audit.ts";
-import { errorEnvelope, printJson, successEnvelope } from "../output/format.ts";
+import {
+  errorEnvelope,
+  printJson,
+  successEnvelope,
+  type SuccessEnvelope,
+} from "../output/format.ts";
 
 export interface GlobalOptions {
   json?: boolean;
@@ -36,6 +41,7 @@ export async function run<T>(
   global: GlobalOptions,
   body: () => Promise<T>,
   formatHuman: (data: T) => string,
+  formatJson: (operation: string, data: T) => SuccessEnvelope<unknown> = successEnvelope,
 ): Promise<void> {
   try {
     const data = await body();
@@ -43,7 +49,7 @@ export async function run<T>(
       auditMutation(operation, data, new Date().toISOString());
     }
     if (global.json) {
-      printJson(successEnvelope(operation, data));
+      printJson(formatJson(operation, data));
     } else {
       process.stdout.write(`${formatHuman(data)}\n`);
     }

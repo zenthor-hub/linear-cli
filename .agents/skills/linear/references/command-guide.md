@@ -72,10 +72,24 @@ linear issue search --team STU --limit 25 --json
 linear issue search --team STU --state "In Progress" --json
 linear issue search --team STU --assignee me --json
 linear issue search --query "export flow" --team STU --json
+linear issue search --team STU --cycle active --priority urgent --label bug --label UI --json
+linear issue search --state-type unstarted --state-type started --unblocked --json
+linear issue search --query "export" --blocking --include-dependencies --json
+linear issue search --parent STU-993 --due-from 2026-03-01 --due-before 2026-04-01 --json
+linear issue search --priority none --updated-since 2026-02-01 --updated-before 2026-03-01 --json
 linear issue search --team STU --assignee unassigned --include-archived --json
 ```
 
-`--state` requires `--team` because state names are team scoped. `--limit` defaults to `50`. Use `--query` for Linear full-text search (`searchIssues`).
+All filters work with or without `--query`. Combine them to narrow the results.
+
+- `--state` resolves a state within `--team`. Alternatively, repeat `--state-type` to match any of `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`, or `duplicate` across teams.
+- `--priority` accepts `none` (0), `urgent` (1), `high` (2), `medium` or `normal` (3), and `low` (4). Repeat `--label` to require every specified label. Use an ID for ambiguous names. Team searches include workspace labels.
+- `--cycle` accepts a name, number, ID, `active`, or `next` with `--team`. Use `--cycle none` for unscheduled issues. `--parent` accepts an identifier, ID, or `none` for top-level issues.
+- `--due-from` and `--updated-since` include their lower bound. `--due-before` and `--updated-before` exclude their upper bound. Use YYYY-MM-DD. Updated bounds also accept ISO timestamps with a timezone, and date-only values mean midnight UTC.
+- `--blocked` requires an incoming blocker. `--unblocked` excludes incoming blockers. Either can combine with `--blocking` to require an outgoing block. Only visible, unarchived linked issues outside the completed, canceled and duplicate states count. An unblocked issue can itself be closed or in triage. Check its workflow state separately.
+- `--include-dependencies` follows relation pages and returns both `dependencies.blockedBy` (incoming) and `dependencies.blocks` (outgoing). Dependency filters may scan additional candidates to satisfy `--limit` (default 50). Scope broad searches by team or project.
+
+Read the issue array from `data`. While top-level `pageInfo.hasNextPage` is true, repeat the same search with `--after` set to `pageInfo.endCursor`. More candidates may remain even if none pass the dependency filters. Check each issue's `children.pageInfo.hasNextPage` and `labels.pageInfo.hasNextPage` before treating those lists as complete. Each contains at most 50 entries. To retrieve additional children, search with `--parent` and the issue identifier.
 
 List comments and relations:
 
