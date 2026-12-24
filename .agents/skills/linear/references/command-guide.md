@@ -117,11 +117,13 @@ linear-admin users list --inactive --json
 
 Do not combine mutually exclusive filters such as `--private` with `--public`, or `--active` with `--inactive`.
 
-## Project mutations
+## Project planning
 
 ```bash
+linear project statuses --json
 linear project create --team STU --name "Export" --description-file ./summary.md --status Planned --priority urgent --json
 linear project update PROJECT_ID --team STU --priority none --json
+linear project update PROJECT_ID --lead me --content-file ./overview.md --json
 linear issue update STU-123 --project PROJECT_ID --json
 ```
 
@@ -129,6 +131,26 @@ linear issue update STU-123 --project PROJECT_ID --json
 - Creation and updates accept `--description` or `--description-file` (up to 255 Unicode characters), `--status` (name, type, or ID) and `--priority`. Omit optional fields to keep Linear's defaults on creation or existing values on update.
 - Use `none` (0), `urgent` (1), `high` (2), `medium` or `normal` (3), or `low` (4). Both `project get` and `project list` return numeric `priority` and text `priorityLabel`.
 - Review `data.input` before adding `--apply` to an approved write. Use `data.result.id` from creation to link existing issues individually. Unchanged priority produces no write.
+
+Use `project statuses [--include-archived]` for status IDs and types. Project lists and details include `lead` and `progress` (a fraction). Details also include `teams` (first 250 with page info), `content` and `updatedAt`. Use `--lead me`, a name, email or ID on create or update, or `--lead none` to clear on update.
+
+The full Markdown overview uses `--content` or `--content-file PATH|-` on create or update. Empty text is rejected. This field is separate from the short description and status updates. Review the entire replacement in `data.contentChange.diff` and the other changes in `data.input`. After approval, repeat the update with `--expect-updated-at <data.readUpdatedAt> --apply`. A conflict requires another read and preview. The CLI checks the timestamp and content again before writing, but the operation is not atomic.
+
+### Project milestones
+
+```bash
+linear project milestone list --project PROJECT_ID --team STU --limit 25 --json
+linear project milestone create --project PROJECT_ID --name Beta --target-date 2027-01-15 --json
+linear project milestone update Beta --project PROJECT_ID --description-file ./scope.md --target-date none --json
+linear issue create --team STU --project PROJECT_ID --milestone Beta --title "Test export" --json
+linear issue update STU-123 --milestone Beta --json
+linear issue search --project PROJECT_ID --milestone Beta --json
+linear issue update STU-123 --milestone none --json
+```
+
+- Resolve the project by name or ID. Add `--team` to disambiguate. Listing defaults to 50 and supports `--include-archived`.
+- Create and update accept `--name`, `--description` or `--description-file PATH|-`, and `--target-date YYYY-MM-DD`. Use `none` to clear the date on update. Names are checked across the project, including archived milestones, ignoring case and surrounding whitespace. After an uncertain write, list milestones before retrying.
+- Use a milestone name or ID in the specified project. Issue updates default to the current project. A change of project clears the old milestone unless you supply a replacement. `--milestone none` clears an assignment on update or finds issues without a milestone on search.
 
 ## Issue Mutations
 

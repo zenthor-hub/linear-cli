@@ -45,6 +45,7 @@ import {
 import { fetchAllNodes, fetchNodes } from "../graphql/paginate.ts";
 import { resolveCycle } from "./cycles.ts";
 import { resolveLabels } from "./labels.ts";
+import { resolveMilestone } from "./milestones.ts";
 import { resolveProject, resolveProjectReference } from "./projects.ts";
 import { credentialOptions, parsePriority, singleMatch } from "./shared.ts";
 import { resolveTeam } from "./teams.ts";
@@ -108,6 +109,7 @@ export interface IssueUpdateOptions extends IssueCommandOptions {
   priority?: string;
   parent?: string;
   project?: string;
+  milestone?: string;
   cycle?: string;
   dueDate?: string;
   estimate?: string;
@@ -127,6 +129,7 @@ export interface IssueCreateOptions extends IssueCommandOptions {
   assignee?: string;
   priority?: string;
   project?: string;
+  milestone?: string;
   cycle?: string;
   dueDate?: string;
   estimate?: string;
@@ -140,6 +143,7 @@ export interface IssueSearchOptions extends IssueCommandOptions {
   state?: string;
   assignee?: string;
   project?: string;
+  milestone?: string;
   query?: string;
   includeArchived?: boolean;
   includeComments?: boolean;
@@ -328,6 +332,10 @@ async function resolveProjectForUpdate(
   return resolveProject(projectRef, team, opts);
 }
 
+function clearMilestone(ref: string) {
+  return ["none", "null", "clear"].includes(ref.trim().toLowerCase());
+}
+
 export async function searchIssues(options: IssueSearchOptions): Promise<IssueSummary[]> {
   const limit = parseLimit(options.limit);
   const filter: Record<string, unknown> = {};
@@ -349,6 +357,7 @@ export async function searchIssues(options: IssueSearchOptions): Promise<IssueSu
       filter.assignee = { id: { eq: assignee.id } };
     }
   }
+  let projectId: string | undefined;
   if (options.project) {
     const project = team
       ? await resolveProject(options.project, team, {
@@ -359,7 +368,16 @@ export async function searchIssues(options: IssueSearchOptions): Promise<IssueSu
           debug: options.debug,
           includeArchived: options.includeArchived ?? false,
         });
+    projectId = project.id;
     filter.project = { id: { eq: project.id } };
+  }
+  if (options.milestone !== undefined) {
+    if (clearMilestone(options.milestone)) {
+      filter.projectMilestone = { null: true };
+    } else {
+      const milestone = await resolveMilestone(projectId, options.milestone, options);
+      filter.projectMilestone = { id: { eq: milestone.id } };
+    }
   }
 
   const creds = await credentialOptions(options.debug);
@@ -459,6 +477,24 @@ function applyLabelChanges(
   }
 }
 
+async function resolveMilestoneForUpdate(
+  issue: IssueSummary,
+  project: ProjectReference | null | undefined,
+  nextTeam: TeamRef,
+  options: IssueUpdateOptions,
+) {
+  if (options.milestone === undefined) {
+    // A milestone cannot follow an issue into a different project.
+    return project !== undefined && project?.id !== issue.project?.id ? null : undefined;
+  }
+  if (clearMilestone(options.milestone)) return null;
+  const target = project === undefined ? issue.project : project;
+  if (target && project === undefined && nextTeam.id !== issue.team.id) {
+    await resolveProject(target.id, nextTeam, options);
+  }
+  return resolveMilestone(target?.id, options.milestone, options);
+}
+
 async function resolveUpdateFields(issue: IssueSummary, options: IssueUpdateOptions) {
   const hasReplaceLabels = Boolean(options.label?.length);
   const hasAddLabels = Boolean(options.addLabel?.length);
@@ -468,7 +504,7 @@ async function resolveUpdateFields(issue: IssueSummary, options: IssueUpdateOpti
   }
 
   const nextTeam = options.team ? await resolveTeam(options.team, options) : issue.team;
-  return {
+  const fields = {
     description: await readOptionalText(
       options.description,
       options.descriptionFile,
@@ -482,7 +518,12 @@ async function resolveUpdateFields(issue: IssueSummary, options: IssueUpdateOpti
     removeLabels: await resolveLabels(options.removeLabel, nextTeam, options),
     priority: parsePriority(options.priority),
     parent: await resolveParentForUpdate(options.parent, options),
-    project: await resolveProjectForUpdate(options.project, nextTeam, options),
+  };
+  const project = await resolveProjectForUpdate(options.project, nextTeam, options);
+  return {
+    ...fields,
+    project,
+    milestone: await resolveMilestoneForUpdate(issue, project, nextTeam, options),
     cycle: await resolveCycleForTeam(options.cycle, nextTeam, options),
     dueDate: parseDueDate(options.dueDate),
     estimate: parseEstimate(options.estimate),
@@ -577,6 +618,7 @@ function buildIssueUpdatePlan(
     priority,
     parent,
     project,
+    milestone,
     cycle,
     dueDate,
     estimate,
@@ -597,6 +639,18 @@ function buildIssueUpdatePlan(
   if (assignee !== undefined) input.assigneeId = assignee?.id ?? null;
   applyScalarChange(input, plannedChanges, "priority", issue.priority, priority);
   applyOptionalRefs(input, plannedChanges, issue, parent, project, cycle);
+  if (milestone !== undefined) {
+    applyRefChange(
+      input,
+      plannedChanges,
+      "milestone",
+      "projectMilestoneId",
+      issue.projectMilestone?.id ?? null,
+      milestone?.id ?? null,
+      issue.projectMilestone?.name ?? null,
+      milestone?.name ?? null,
+    );
+  }
   applyScalarChange(input, plannedChanges, "dueDate", issue.dueDate ?? null, dueDate);
   applyScalarChange(input, plannedChanges, "estimate", issue.estimate ?? null, estimate);
   applyLabelChanges(input, plannedChanges, issue, labels, addLabels, removeLabels);
@@ -626,7 +680,10 @@ export async function updateIssue(
   return { applied: true, issue, input, plannedChanges, result: result.issueUpdate.issue };
 }
 
-export async function createIssue(options: IssueCreateOptions): Promise<IssueCreateData> {
+export async function buildIssueCreateInput(options: IssueCreateOptions) {
+  if (options.milestone !== undefined && clearMilestone(options.milestone)) {
+    throw new ConfigError("--milestone none is only valid for issue update or search.");
+  }
   const team = await resolveTeam(options.team, options);
   const description = await readOptionalText(
     options.description,
@@ -651,12 +708,20 @@ export async function createIssue(options: IssueCreateOptions): Promise<IssueCre
   if (assignee !== undefined) input.assigneeId = assignee?.id ?? null;
   if (labels) input.labelIds = labels.map((label) => label.id);
   if (project) input.projectId = project.id;
+  if (options.milestone !== undefined) {
+    input.projectMilestoneId = (await resolveMilestone(project?.id, options.milestone, options)).id;
+  }
   if (cycle) input.cycleId = cycle.id;
   if (parent) input.parentId = parent.id;
   if (priority !== undefined) input.priority = priority;
   if (dueDate !== undefined && dueDate !== null) input.dueDate = dueDate;
   if (estimate !== undefined && estimate !== null) input.estimate = estimate;
 
+  return input;
+}
+
+export async function createIssue(options: IssueCreateOptions): Promise<IssueCreateData> {
+  const input = await buildIssueCreateInput(options);
   if (!options.apply) return { applied: false, input };
 
   const result = await executeGraphql<IssueCreateResult>(
@@ -851,6 +916,7 @@ export function formatIssue(issue: IssueSummary): string {
     `Assignee: ${issue.assignee ? `${issue.assignee.name} <${issue.assignee.email}>` : "(unassigned)"}`,
     `Priority: ${issue.priorityLabel}`,
     `Project: ${issue.project?.name ?? "(none)"}`,
+    `Milestone: ${issue.projectMilestone?.name ?? "(none)"}`,
     `Cycle: ${cycle}`,
     `Due: ${issue.dueDate ?? "(none)"}`,
     `Estimate: ${issue.estimate ?? "(none)"}`,
@@ -874,8 +940,9 @@ export function formatIssuesList(issues: IssueSummary[]): {
       assignee: issue.assignee?.email ?? "",
       priority: issue.priorityLabel,
       project: issue.project?.name ?? "",
+      milestone: issue.projectMilestone?.name ?? "",
     })),
-    columns: ["id", "title", "state", "assignee", "priority", "project"],
+    columns: ["id", "title", "state", "assignee", "priority", "project", "milestone"],
   };
 }
 

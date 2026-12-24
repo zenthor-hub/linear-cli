@@ -240,11 +240,19 @@ export interface ProjectReference {
   archivedAt: string | null;
   state: string;
   status: ProjectStatus;
+  lead: { id: string; name: string } | null;
+  progress: number;
   priority: number;
   priorityLabel: string;
 }
 
 export interface Project extends ProjectReference {
+  updatedAt: string;
+  content: string | null;
+  teams: {
+    nodes: Array<{ id: string; key: string; name: string }>;
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  };
   description: string | null;
   health: ProjectUpdateHealth | null;
   startDate: string | null;
@@ -303,6 +311,7 @@ export interface IssueSummary {
     nodes: Array<{ id: string; name: string; color: string }>;
   };
   project: { id: string; name: string } | null;
+  projectMilestone: { id: string; name: string } | null;
   parent: { id: string; identifier: string; title: string; url: string } | null;
   cycle: { id: string; name: string | null; number: number } | null;
   children: {
@@ -329,6 +338,7 @@ const ISSUE_FIELDS = /* GraphQL */ `
   assignee { id name email }
   labels(first: 50) { nodes { id name color } }
   project { id name }
+  projectMilestone { id name }
   parent { id identifier title url }
   cycle { id name number }
   children(first: 50) { nodes { id identifier title } }
@@ -706,6 +716,8 @@ const PROJECT_REFERENCE_FIELDS = /* GraphQL */ `
   archivedAt
   priority
   priorityLabel
+  lead { id name }
+  progress
   state
   status {
     id
@@ -716,6 +728,12 @@ const PROJECT_REFERENCE_FIELDS = /* GraphQL */ `
 
 const PROJECT_FIELDS = /* GraphQL */ `
   ${PROJECT_REFERENCE_FIELDS}
+  updatedAt
+  content
+  teams(first: 250) {
+    nodes { id key name }
+    pageInfo { hasNextPage endCursor }
+  }
   description
   health
   startDate
@@ -747,7 +765,7 @@ export interface ProjectsResult {
 
 export const PROJECTS_DETAIL_QUERY = /* GraphQL */ `
   query ProjectsDetail($after: String, $filter: ProjectFilter, $includeArchived: Boolean) {
-    projects(first: 50, after: $after, filter: $filter, includeArchived: $includeArchived) {
+    projects(first: 2, after: $after, filter: $filter, includeArchived: $includeArchived) {
       nodes { ${PROJECT_FIELDS} }
       pageInfo {
         hasNextPage
@@ -791,6 +809,7 @@ export const PROJECT_STATUSES_QUERY = /* GraphQL */ `
         id
         name
         type
+        archivedAt
       }
       pageInfo {
         hasNextPage
@@ -800,11 +819,78 @@ export const PROJECT_STATUSES_QUERY = /* GraphQL */ `
   }
 `;
 
+export type ListedProjectStatus = ProjectStatus & { archivedAt: string | null };
+
 export interface ProjectStatusesResult {
   projectStatuses: {
-    nodes: ProjectStatus[];
+    nodes: ListedProjectStatus[];
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
   };
+}
+
+export interface ProjectMilestone {
+  id: string;
+  name: string;
+  description: string | null;
+  targetDate: string | null;
+  status: string;
+  progress: number;
+  sortOrder: number;
+  archivedAt: string | null;
+}
+
+const MILESTONE_FIELDS = /* GraphQL */ `
+  id
+  name
+  description
+  targetDate
+  status
+  progress
+  sortOrder
+  archivedAt
+`;
+
+export const PROJECT_MILESTONES_QUERY = /* GraphQL */ `
+  query ProjectMilestones($projectId: String!, $after: String, $includeArchived: Boolean) {
+    project(id: $projectId) {
+      projectMilestones(first: 50, after: $after, includeArchived: $includeArchived) {
+        nodes { ${MILESTONE_FIELDS} }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+`;
+
+export interface ProjectMilestonesResult {
+  project: {
+    projectMilestones: {
+      nodes: ProjectMilestone[];
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    };
+  };
+}
+
+export const PROJECT_MILESTONE_CREATE = /* GraphQL */ `
+  mutation ProjectMilestoneCreate($input: ProjectMilestoneCreateInput!) {
+    projectMilestoneCreate(input: $input) {
+      success
+      projectMilestone { ${MILESTONE_FIELDS} }
+    }
+  }
+`;
+
+export const PROJECT_MILESTONE_UPDATE = /* GraphQL */ `
+  mutation ProjectMilestoneUpdate($id: String!, $input: ProjectMilestoneUpdateInput!) {
+    projectMilestoneUpdate(id: $id, input: $input) {
+      success
+      projectMilestone { ${MILESTONE_FIELDS} }
+    }
+  }
+`;
+
+export interface ProjectMilestonePayload {
+  success: boolean;
+  projectMilestone: ProjectMilestone | null;
 }
 
 export const PROJECT_CREATE = /* GraphQL */ `

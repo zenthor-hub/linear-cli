@@ -3,6 +3,7 @@ import { Command } from "commander";
 
 import { addAuthCommands } from "./cli/auth.ts";
 import { addDocCommands } from "./cli/docs.ts";
+import { addMilestoneCommands } from "./cli/milestones.ts";
 import { addNotificationCommands } from "./cli/notifications.ts";
 import { addGlobalOptions, collect, globals, run } from "./cli/shared.ts";
 import { DEFAULT_LINEAR_SCOPE } from "./commands/auth.ts";
@@ -34,6 +35,7 @@ import {
   formatProjectsList,
   getProject,
   listProjects,
+  listProjectStatuses,
   listProjectUpdates,
   postProjectUpdate,
   updateProject,
@@ -69,6 +71,10 @@ issue
   .option("--state <state>", "state name/type/ID; requires --team")
   .option("--assignee <user>", "assignee email/name/ID, me, or unassigned")
   .option("--project <project>", "project name or ID; scoped to --team when provided")
+  .option(
+    "--milestone <milestone>",
+    "milestone name or ID within --project, or none for unassigned",
+  )
   .option("--query <term>", "full-text search term (Linear searchIssues)")
   .option("--include-archived", "include archived issues")
   .option("--include-comments", "include comment bodies in full-text search")
@@ -80,6 +86,7 @@ issue
       state?: string;
       assignee?: string;
       project?: string;
+      milestone?: string;
       query?: string;
       includeArchived?: boolean;
       includeComments?: boolean;
@@ -110,6 +117,10 @@ issue
   .option("--priority <priority>", "none, urgent, high, normal, low, or 0-4")
   .option("--parent <issue>", "parent issue identifier/ID, or none to clear")
   .option("--project <project>", "project name/ID, or none to clear")
+  .option(
+    "--milestone <milestone>",
+    "milestone name or ID in the current or selected project, or none to clear",
+  )
   .option("--cycle <cycle>", "cycle name/number/ID/active/next, or none to clear")
   .option("--due-date <date>", "due date YYYY-MM-DD, or none to clear")
   .option("--estimate <n>", "estimate points, or none to clear")
@@ -130,6 +141,7 @@ issue
       priority?: string;
       parent?: string;
       project?: string;
+      milestone?: string;
       cycle?: string;
       dueDate?: string;
       estimate?: string;
@@ -218,6 +230,7 @@ issue
   .option("--assignee <user>", "assignee email/name/ID, me, or unassigned")
   .option("--priority <priority>", "none, urgent, high, normal, low, or 0-4")
   .option("--project <project>", "project name or ID, scoped to --team")
+  .option("--milestone <milestone>", "milestone name or ID within --project")
   .option("--cycle <cycle>", "cycle name/number/ID/active/next")
   .option("--due-date <date>", "due date YYYY-MM-DD")
   .option("--estimate <n>", "estimate points")
@@ -235,6 +248,7 @@ issue
       assignee?: string;
       priority?: string;
       project?: string;
+      milestone?: string;
       cycle?: string;
       dueDate?: string;
       estimate?: string;
@@ -456,6 +470,26 @@ labels
 
 const project = program.command("project").description("Find, create, and update projects");
 
+addMilestoneCommands(project);
+
+project
+  .command("statuses")
+  .description("List available project statuses")
+  .option("--include-archived", "include archived statuses")
+  .action(async function (this: Command, opts: { includeArchived?: boolean }) {
+    const g = globals(this);
+    await run(
+      "project.statuses",
+      g,
+      () => listProjectStatuses({ ...opts, debug: g.debug }),
+      (statuses) =>
+        renderTable(
+          statuses.map((status) => ({ ...status })),
+          ["name", "type", "id", "archivedAt"],
+        ),
+    );
+  });
+
 project
   .command("list")
   .description("List projects")
@@ -498,8 +532,11 @@ project
   .description("Create a project for one team (dry-run unless --apply)")
   .requiredOption("--team <team>", "team key, name, or ID")
   .requiredOption("--name <name>", "project name")
+  .option("--lead <user>", "project lead email/name/ID or me")
   .option("--description <text>", "short project description (max 255 Unicode characters)")
   .option("--description-file <file>", "read the short project description from a file")
+  .option("--content <markdown>", "full project overview in Markdown")
+  .option("--content-file <file>", "read the full overview from a file or - for stdin")
   .option("--status <status>", "project status name, type, or ID")
   .option("--priority <priority>", "none, urgent, high, medium (normal), low, or 0-4")
   .option("--apply", "create the project (dry-run by default)")
@@ -525,6 +562,13 @@ project
   .option("--description <text>", "new short project description (max 255 Unicode characters)")
   .option("--description-file <file>", "read the new short project description from a file")
   .option("--name <name>", "new project name")
+  .option("--lead <user>", "project lead email/name/ID, me, or none to clear")
+  .option(
+    "--expect-updated-at <timestamp>",
+    "reviewed project updatedAt, required to apply overview changes",
+  )
+  .option("--content <markdown>", "full project overview in Markdown")
+  .option("--content-file <file>", "read the full overview from a file or - for stdin")
   .option("--status <status>", "project status name, type, or ID")
   .option("--priority <priority>", "none, urgent, high, medium (normal), low, or 0-4")
   .option("--start-date <date>", "start date YYYY-MM-DD, or none to clear")
@@ -541,6 +585,9 @@ project
         if (!data.applied) {
           if (Object.keys(data.input).length === 0) {
             return `No changes for project ${data.project.name} (${data.project.id}).`;
+          }
+          if (data.contentChange) {
+            return `Dry run: would update project ${data.project.name} (${data.project.id})\n${JSON.stringify(data.plannedChanges, null, 2)}\n${data.contentChange.diff}\nRe-run with --apply --expect-updated-at ${data.readUpdatedAt} to execute.`;
           }
           return `Dry run: would update project ${data.project.name} (${data.project.id}) with input:\n${JSON.stringify(data.input, null, 2)}\nPlanned changes:\n${JSON.stringify(data.plannedChanges, null, 2)}\nRe-run with --apply to execute.`;
         }
