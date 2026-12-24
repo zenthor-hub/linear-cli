@@ -7,6 +7,7 @@ import { addIssueActivity } from "./cli/issue-activity.ts";
 import { addMilestoneCommands } from "./cli/milestones.ts";
 import { addNotificationCommands } from "./cli/notifications.ts";
 import { addGlobalOptions, collect, globals, run } from "./cli/shared.ts";
+import { addViewCommands } from "./cli/views.ts";
 import { DEFAULT_LINEAR_SCOPE } from "./commands/auth.ts";
 import {
   batchCreateIssues,
@@ -828,5 +829,6 @@ program
 
 addNotificationCommands(program);
 addDocCommands(program);
+addViewCommands(program);
 
 await program.parseAsync(process.argv);

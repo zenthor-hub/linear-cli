@@ -219,6 +219,19 @@ Combine filters with or without `--query`. Use `--blocked` for issues with open 
 
 JSON keeps the issue array in `data`. If `pageInfo.hasNextPage` is true, repeat the search with `--after <pageInfo.endCursor>` to check more candidates. Check `children.pageInfo` and `labels.pageInfo` on each issue to see whether either list extends past 50 entries. For more children, start a fresh `issue search --parent STU-123 --json` and paginate with that search’s cursor.
 
+### Saved custom views
+
+```bash
+linear view list --limit 25 --json
+linear view get "Release blockers" --json
+linear view issues "Release blockers" --limit 50 --json
+linear view projects "Active launches" --after CURSOR --json
+```
+
+Use a UUID or an exact, unique name. Linear's view list and name lookup include accessible personal and shared views and exclude views scoped to a project or initiative. Use a known UUID for direct lookup. Check `modelName` with `view get` before reading results. Only Issue and Project views support execution.
+
+Linear evaluates the saved filters with the current profile's permissions. Team views exclude subteam issues and include subteam projects by default. Results use API pagination order (createdAt), which can differ from the app's sorting and grouping. List and result commands default to 50 rows. When `pageInfo.hasNextPage` is true, repeat the command with `--after` set to `pageInfo.endCursor`.
+
 ### Coverage note
 
 This CLI is intentionally **not** a full Linear API client. Linear’s public schema exposes hundreds of queries/mutations (initiatives, customers, releases, integrations, etc.). Inbox notifications (`linear notification`) and Linear Docs (`linear doc`) are curated surfaces; everything else should use `linear-admin gql`. Mutations default to dry-run and require `--apply`.
