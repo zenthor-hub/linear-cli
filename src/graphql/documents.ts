@@ -821,6 +821,57 @@ export interface HistoryEntry {
   trashed: boolean | null;
 }
 
+export const COMMENT_EDIT_TARGET = /* GraphQL */ `
+  query CommentEditTarget($id: String!) {
+    viewer {
+      id
+    }
+    organization {
+      id
+    }
+    comment(id: $id) {
+      id
+      issueId
+      issue {
+        id
+        identifier
+        archivedAt
+        trashed
+      }
+      user {
+        id
+      }
+      botActor {
+        id
+      }
+      externalUser {
+        id
+      }
+      externalThread {
+        id
+      }
+      syncedWith {
+        id
+      }
+      archivedAt
+      updatedAt
+      editedAt
+      body
+    }
+  }
+`;
+
+export const COMMENT_UPDATE = /* GraphQL */ `
+  mutation CommentUpdate($id: String!, $input: CommentUpdateInput!) {
+    commentUpdate(id: $id, input: $input) {
+      success
+      comment {
+        id
+      }
+    }
+  }
+`;
+
 export const COMMENT_CREATE = /* GraphQL */ `
   mutation CommentCreate($input: CommentCreateInput!) {
     commentCreate(input: $input) {
