@@ -177,7 +177,7 @@ describe("offline project workflows", () => {
         });
         expect(formatProjectsList(result.nodes).rows[0]).toMatchObject({
           start: "2026-01",
-          target: "2026 Q1",
+          target: "2026-03-31 (quarter)",
         });
       },
     );

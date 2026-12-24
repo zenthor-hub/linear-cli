@@ -705,20 +705,11 @@ export function formatProject(project: Project): string {
 
 function formatListDate(date: string | null, resolution: ListedProject["targetDateResolution"]) {
   if (!date) return "";
-  const year = date.slice(0, 4);
-  const month = Number(date.slice(5, 7));
-  switch (resolution) {
-    case "year":
-      return year;
-    case "halfYear":
-      return `${year} H${Math.ceil(month / 6)}`;
-    case "quarter":
-      return `${year} Q${Math.ceil(month / 3)}`;
-    case "month":
-      return date.slice(0, 7);
-    default:
-      return date;
-  }
+  if (resolution === "month") return date.slice(0, 7);
+  // Calendar quarters can differ from the workspace's fiscal periods.
+  if (resolution === "quarter" || resolution === "halfYear" || resolution === "year")
+    return `${date} (${resolution === "halfYear" ? "half-year" : resolution})`;
+  return date;
 }
 
 export function formatProjectsList(projects: ListedProject[]): {
