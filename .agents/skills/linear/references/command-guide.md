@@ -157,7 +157,12 @@ List projects and cycles:
 linear project list --team STU --json
 linear project get Transcriptor --json
 linear cycle list --team STU --only active --json
+linear cycle get next --team STU --json
+linear cycle report active --team STU --json
+linear cycle unfinished 8 --team STU --limit 25 --json
 ```
+
+Resolve cycles within a team by active, next, exact name, number or ID. Report current weighted progress separately from daily point and issue histories. Leave missing samples unknown. For closed cycles, `unfinished` returns membership at close with current issue fields. Continue on the same cycle with `--after <pageInfo.endCursor>` while `pageInfo.hasNextPage` is true.
 
 List teams and users:
 
