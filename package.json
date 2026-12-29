@@ -49,7 +49,7 @@
   },
   "dependencies": {
     "commander": "^15.1.0",
-    "graphql": "^17.1.0",
+    "graphql": "^17.2.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
